@@ -57,6 +57,8 @@ def _launch_desktop_app(config: SightlineConfig) -> int:
     from PySide6.QtWidgets import QApplication
 
     from sightline.overlay.overlay_app import SightlineOverlayWindow
+    from sightline.overlay.qt_bridge import QtDirectOverlayBridge
+    from sightline.runtime import DesktopRuntime
     from sightline.ui.tray import SightlineTrayApp
     from sightline.win32.hotkeys import GlobalHotkeyListener
 
@@ -67,26 +69,32 @@ def _launch_desktop_app(config: SightlineConfig) -> int:
     overlay = SightlineOverlayWindow(virtual_rect=vrect)
     overlay.show()
 
-    def _on_kill() -> None:
-        overlay.apply_ipc_message(
-            {
-                "type": "overlay.status",
-                "data": {"state": "stopped", "mode": config.safety.default_mode.value, "text": "STOPPED (Double-Esc)"},
-            }
-        )
-        overlay.apply_ipc_message({"type": "overlay.clear", "data": {}})
+    bridge = QtDirectOverlayBridge(overlay)
+    runtime = DesktopRuntime(config=config, overlay=bridge)
+    runtime.start()
 
     hotkeys = GlobalHotkeyListener(
-        on_double_esc=_on_kill,
+        on_double_esc=lambda: runtime.trigger_kill("STOPPED (Double-Esc)"),
+        on_ptt_press=runtime.on_ptt_press,
+        on_ptt_release=runtime.on_ptt_release,
         ptt_hotkey=config.voice.ptt_hotkey,
         double_esc_window_s=config.safety.double_esc_window_s,
     )
     hotkeys.start()
 
+    def _shutdown() -> None:
+        hotkeys.stop()
+        runtime.stop()
+
+    def _submit_command(txt: str) -> None:
+        runtime.submit_text_goal(txt)
+
     tray_app = SightlineTrayApp(
         config=config,
         overlay=overlay,
-        on_quit=hotkeys.stop,
+        on_mode_change=runtime.set_mode,
+        on_submit_command=_submit_command,
+        on_quit=_shutdown,
     )
     if not config.onboarding_completed:
         tray_app.show_onboarding()

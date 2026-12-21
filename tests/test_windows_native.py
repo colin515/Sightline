@@ -24,7 +24,9 @@ def test_win32_struct_sizes_and_vk_resolution() -> None:
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Native Windows Win32/UIA test runs on Windows")
-def test_windows_native_dpi_monitors_uia_and_overlay_flags() -> None:
+def test_windows_native_dpi_monitors_uia_and_overlay_flags(qt_app: object) -> None:
+    from ctypes import wintypes
+
     from PySide6.QtWidgets import QApplication, QPushButton, QVBoxLayout, QWidget
 
     from sightline.brain.uia_tree import WindowsUIAProvider
@@ -36,6 +38,7 @@ def test_windows_native_dpi_monitors_uia_and_overlay_flags() -> None:
         SightlineOverlayWindow,
     )
 
+    assert isinstance(qt_app, QApplication)
     dpi_mode = ensure_dpi_aware()
     assert dpi_mode in ("per_monitor_v2", "per_monitor_v1", "system_aware")
 
@@ -46,8 +49,6 @@ def test_windows_native_dpi_monitors_uia_and_overlay_flags() -> None:
     vrect = get_virtual_screen_rect()
     assert vrect.width >= 640 and vrect.height >= 480
 
-    app = QApplication.instance() or QApplication(["sightline-win-test"])
-
     # 1. Spawn a real native Windows Qt window and verify UIA snapshot runs cleanly
     win = QWidget()
     win.setWindowTitle("Sightline Native Test Window")
@@ -56,7 +57,7 @@ def test_windows_native_dpi_monitors_uia_and_overlay_flags() -> None:
     btn = QPushButton("Sightline Target Button")
     lay.addWidget(btn)
     win.show()
-    app.processEvents()
+    qt_app.processEvents()
 
     uia = WindowsUIAProvider(max_nodes=250, max_depth=8)
     snap = uia.snapshot(max_elements=60)
@@ -65,18 +66,26 @@ def test_windows_native_dpi_monitors_uia_and_overlay_flags() -> None:
     # 2. Spawn real SightlineOverlayWindow and verify native Win32 click-through extended style flags
     overlay = SightlineOverlayWindow(virtual_rect=Rect(0, 0, 800, 600))
     overlay.show()
-    app.processEvents()
+    qt_app.processEvents()
 
-    hwnd = int(overlay.winId())
-    ex_style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+    user32 = ctypes.windll.user32
+    get_long = getattr(user32, "GetWindowLongPtrW", user32.GetWindowLongW)
+    get_long.argtypes = [wintypes.HWND, ctypes.c_int]
+    get_long.restype = ctypes.c_ssize_t
+
+    hwnd = wintypes.HWND(int(overlay.winId()))
+    ex_style = int(get_long(hwnd, GWL_EXSTYLE))
     assert ex_style & WS_EX_LAYERED
     assert ex_style & WS_EX_TRANSPARENT
     assert ex_style & WS_EX_NOACTIVATE
 
     # Toggle interactive mode for confirmation modal -> WS_EX_TRANSPARENT cleared
     overlay.apply_win32_overlay_flags(click_through=False)
-    ex_style_interactive = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+    ex_style_interactive = int(get_long(hwnd, GWL_EXSTYLE))
     assert not (ex_style_interactive & WS_EX_TRANSPARENT)
 
     overlay.close()
+    overlay.deleteLater()
     win.close()
+    win.deleteLater()
+    qt_app.processEvents()

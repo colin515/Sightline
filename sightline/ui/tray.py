@@ -191,19 +191,50 @@ class SettingsDialog(QDialog):
         self.accept()
 
 
+class CommandPaletteDialog(QDialog):
+    """Lightweight text input prompt for sending goals to Sightline without voice."""
+
+    def __init__(self, mode: OperationMode, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Ask {__app_name__} ({mode.value.replace('_', '-').upper()})")
+        self.setMinimumWidth(480)
+        self.setWindowIcon(build_sightline_icon())
+
+        layout = QVBoxLayout(self)
+        self.input_edit = QLineEdit()
+        self.input_edit.setPlaceholderText('e.g., "Highlight the search bar" or "Open YouTube Settings"')
+        layout.addWidget(self.input_edit)
+
+        row = QHBoxLayout()
+        run_btn = QPushButton("Run")
+        run_btn.setDefault(True)
+        run_btn.clicked.connect(self.accept)
+        cancel_btn = QPushButton("Cancel")
+        cancel_btn.clicked.connect(self.reject)
+        row.addWidget(run_btn)
+        row.addWidget(cancel_btn)
+        layout.addLayout(row)
+
+    @property
+    def command_text(self) -> str:
+        return self.input_edit.text().strip()
+
+
 class SightlineTrayApp:
-    """Coordinates System Tray menu, Overlay window, Settings, and First-Run Onboarding."""
+    """Coordinates System Tray menu, Overlay window, Command Palette, Settings, and Onboarding."""
 
     def __init__(
         self,
         config: SightlineConfig,
         overlay: SightlineOverlayWindow,
         on_mode_change: Callable[[OperationMode], None] | None = None,
+        on_submit_command: Callable[[str], None] | None = None,
         on_quit: Callable[[], None] | None = None,
     ) -> None:
         self.config = config
         self.overlay = overlay
         self._on_mode_change = on_mode_change
+        self._on_submit_command = on_submit_command
         self._on_quit = on_quit
         self._current_mode = config.safety.default_mode
 
@@ -211,6 +242,10 @@ class SightlineTrayApp:
         self.tray.setToolTip(f"{__app_name__} v{__version__} ({self._current_mode.value})")
 
         menu = QMenu()
+        ask_act = QAction("Ask Sightline (Text)…", menu)
+        ask_act.triggered.connect(self.show_command_palette)
+        menu.addAction(ask_act)
+
         mode_menu = menu.addMenu("Mode")
         self._mode_actions: dict[OperationMode, QAction] = {}
         for mode in OperationMode:
@@ -245,6 +280,11 @@ class SightlineTrayApp:
 
         self.tray.setContextMenu(menu)
         self.tray.show()
+
+    def show_command_palette(self) -> None:
+        dlg = CommandPaletteDialog(self._current_mode)
+        if dlg.exec() and dlg.command_text and self._on_submit_command is not None:
+            self._on_submit_command(dlg.command_text)
 
     def set_mode(self, mode: OperationMode) -> None:
         self._current_mode = mode

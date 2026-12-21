@@ -1,0 +1,180 @@
+"""Live background asyncio Brain + Voice PTT + Kill-Switch controller for the Sightline desktop app."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import threading
+from concurrent.futures import Future
+
+from sightline.brain.agent_loop import AgentLoop
+from sightline.brain.capture import MssScreenCapturer
+from sightline.brain.ollama_client import OllamaClient
+from sightline.brain.safety import KillSwitch
+from sightline.brain.uia_tree import WindowsUIAProvider
+from sightline.config import SightlineConfig
+from sightline.interfaces import (
+    InputDriver,
+    LLMClient,
+    OverlayBridge,
+    ScreenCapturer,
+    UIAProvider,
+)
+from sightline.models import OperationMode, OverlayState, TaskResult
+from sightline.voice.stt import LocalSTTEngine, PushToTalkRecorder
+from sightline.win32.input_driver import Win32InputDriver
+
+logger = logging.getLogger(__name__)
+
+
+class DesktopRuntime:
+    """Hosts Sightline's asyncio Brain event loop on a dedicated daemon thread.
+
+    Connects Push-to-Talk voice recording, speculative Ollama VRAM warm-up, text commands
+    from the Tray Command Palette, and instant double-Esc kill switch cancellation without
+    ever blocking the PySide6 GUI thread.
+    """
+
+    def __init__(
+        self,
+        config: SightlineConfig,
+        overlay: OverlayBridge,
+        llm: LLMClient | None = None,
+        capturer: ScreenCapturer | None = None,
+        uia: UIAProvider | None = None,
+        driver: InputDriver | None = None,
+        stt: LocalSTTEngine | None = None,
+    ) -> None:
+        self.config = config
+        self.overlay = overlay
+        self.mode = config.safety.default_mode
+        self.kill_switch = KillSwitch(window_s=config.safety.double_esc_window_s)
+        self.llm: LLMClient = llm or OllamaClient(config.ollama)
+        self.capturer: ScreenCapturer = capturer or MssScreenCapturer(config.capture)
+        self.uia: UIAProvider = uia or WindowsUIAProvider()
+        self.driver: InputDriver = driver or Win32InputDriver()
+        self.stt = stt or LocalSTTEngine(config.voice)
+
+        self.agent = AgentLoop(
+            config=config,
+            llm=self.llm,
+            capturer=self.capturer,
+            uia=self.uia,
+            driver=self.driver,
+            overlay=self.overlay,
+            kill_switch=self.kill_switch,
+        )
+        self.recorder = PushToTalkRecorder(
+            config=config.voice,
+            on_start=self._on_recording_started,
+        )
+
+        self._loop = asyncio.new_event_loop()
+        self._thread = threading.Thread(target=self._run_loop, name="sightline-brain", daemon=True)
+        self._started = False
+        self._active_task: asyncio.Task[TaskResult] | None = None
+        self._task_lock = threading.Lock()
+
+    def start(self) -> None:
+        if self._started:
+            return
+        self._started = True
+        self._thread.start()
+
+    def _run_loop(self) -> None:
+        asyncio.set_event_loop(self._loop)
+        self._loop.run_forever()
+
+    def stop(self) -> None:
+        if not self._started:
+            return
+        self._started = False
+        self.trigger_kill("Sightline shutting down")
+        if hasattr(self.llm, "aclose"):
+            try:
+                fut = asyncio.run_coroutine_threadsafe(self.llm.aclose(), self._loop)  # type: ignore[attr-defined]
+                fut.result(timeout=2.0)
+            except Exception:
+                pass
+        self._loop.call_soon_threadsafe(self._loop.stop)
+        self._thread.join(timeout=3.0)
+
+    def set_mode(self, mode: OperationMode) -> None:
+        self.mode = mode
+
+    def trigger_kill(self, reason: str = "Double-Esc kill switch") -> None:
+        """Immediately abort active actions, clear overlays, and show STOPPED pill."""
+        self.kill_switch.trigger(reason)
+        if self._started:
+            asyncio.run_coroutine_threadsafe(self._cancel_active(reason), self._loop)
+
+    async def _cancel_active(self, reason: str) -> None:
+        with self._task_lock:
+            task = self._active_task
+        if task is not None and not task.done():
+            task.cancel()
+        await self.overlay.clear_overlays()
+        await self.overlay.set_status(OverlayState.STOPPED, self.mode.value, reason[:50])
+
+    def _on_recording_started(self) -> None:
+        if not self._started:
+            return
+        asyncio.run_coroutine_threadsafe(self._speculative_warmup_and_pill(), self._loop)
+
+    async def _speculative_warmup_and_pill(self) -> None:
+        await self.overlay.set_status(OverlayState.LISTENING, self.mode.value, "Listening…")
+        self.agent.trigger_speculative_warmup()
+
+    def on_ptt_press(self) -> None:
+        """Start push-to-talk recording and speculatively warm up Ollama in VRAM."""
+        self.recorder.start()
+
+    def on_ptt_release(self) -> None:
+        """Stop recording, transcribe locally on CPU, and dispatch to AgentLoop."""
+        audio = self.recorder.stop()
+        if audio.size == 0 or not self._started:
+            if self._started:
+                asyncio.run_coroutine_threadsafe(
+                    self.overlay.set_status(OverlayState.IDLE, self.mode.value, "Ready"),
+                    self._loop,
+                )
+            return
+        asyncio.run_coroutine_threadsafe(self._transcribe_and_run(audio), self._loop)
+
+    async def _transcribe_and_run(self, audio: object) -> None:
+        await self.overlay.set_status(OverlayState.THINKING, self.mode.value, "Transcribing (CPU)…")
+        try:
+            res = await asyncio.to_thread(
+                self.stt.transcribe_audio,
+                audio,  # type: ignore[arg-type]
+                self.config.voice.sample_rate,
+            )
+            if not res.speech_detected or not res.text:
+                await self.overlay.set_status(OverlayState.IDLE, self.mode.value, "No speech detected")
+                return
+            await self._run_goal_coro(res.text, self.mode)
+        except Exception as exc:
+            logger.exception("Voice transcription/execution error")
+            await self.overlay.set_status(OverlayState.ERROR, self.mode.value, str(exc)[:60])
+
+    def submit_text_goal(self, goal: str, mode: OperationMode | None = None) -> Future[TaskResult]:
+        """Submit a text goal from the Tray Command Palette or tests asynchronously."""
+        if not self._started:
+            self.start()
+        return asyncio.run_coroutine_threadsafe(
+            self._run_goal_coro(goal, mode or self.mode),
+            self._loop,
+        )
+
+    async def _run_goal_coro(self, goal: str, mode: OperationMode) -> TaskResult:
+        task = asyncio.create_task(self.agent.run(goal=goal, mode=mode))
+        with self._task_lock:
+            self._active_task = task
+        try:
+            return await task
+        except asyncio.CancelledError:
+            return TaskResult(status="stopped", summary="Cancelled", mode=mode)
+        finally:
+            with self._task_lock:
+                if self._active_task is task:
+                    self._active_task = None

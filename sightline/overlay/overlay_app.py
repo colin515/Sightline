@@ -59,16 +59,19 @@ class OverlayItem:
         age_ms = (now - self.created_at) * 1000.0
         if age_ms < 0:
             return 0.0
-        fade_in_ms = 140.0
-        fade_out_ms = 280.0
+        fade_in_ms = 160.0
+        fade_out_ms = 300.0
         if age_ms < fade_in_ms:
-            return max(0.0, min(1.0, age_ms / fade_in_ms))
+            t = max(0.0, min(1.0, age_ms / fade_in_ms))
+            # Smooth cubic-out entrance curve
+            return 1.0 - (1.0 - t) ** 3
         if self.duration_ms > 0:
             remaining = self.duration_ms - age_ms
             if remaining <= 0:
                 return 0.0
             if remaining < fade_out_ms:
-                return max(0.0, min(1.0, remaining / fade_out_ms))
+                t = max(0.0, min(1.0, remaining / fade_out_ms))
+                return t * t
         return 1.0
 
 
@@ -96,6 +99,13 @@ STATE_COLORS: dict[OverlayState, str] = {
     OverlayState.CONFIRM: "#F59E0B",
     OverlayState.STOPPED: "#EF4444",
     OverlayState.ERROR: "#EF4444",
+}
+
+MODE_BORDER_COLORS: dict[str, str] = {
+    "guide": "#22C55E",
+    "dry_run": "#F59E0B",
+    "background": "#818CF8",
+    "drive": "#38BDF8",
 }
 
 
@@ -168,17 +178,30 @@ class SightlineOverlayWindow(QWidget):
         if sys.platform != "win32":
             return
         try:
-            hwnd = int(self.winId())
+            from ctypes import wintypes
+
+            hwnd = wintypes.HWND(int(self.winId()))
             user32 = ctypes.windll.user32
-            ex_style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+            get_long = getattr(user32, "GetWindowLongPtrW", user32.GetWindowLongW)
+            set_long = getattr(user32, "SetWindowLongPtrW", user32.SetWindowLongW)
+            get_long.argtypes = [wintypes.HWND, ctypes.c_int]
+            get_long.restype = ctypes.c_ssize_t
+            set_long.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+            set_long.restype = ctypes.c_ssize_t
+
+            ex_style = int(get_long(hwnd, GWL_EXSTYLE))
             ex_style |= WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
             if click_through:
                 ex_style |= WS_EX_TRANSPARENT
             else:
                 ex_style &= ~WS_EX_TRANSPARENT
-            user32.SetWindowLongW(hwnd, GWL_EXSTYLE, ex_style)
+            set_long(hwnd, GWL_EXSTYLE, ex_style)
+
             # Exclude Sightline's own overlay from screenshots/DXGI capture!
-            user32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)
+            set_aff = user32.SetWindowDisplayAffinity
+            set_aff.argtypes = [wintypes.HWND, wintypes.DWORD]
+            set_aff.restype = wintypes.BOOL
+            set_aff(hwnd, WDA_EXCLUDEFROMCAPTURE)
         except Exception:
             pass
 
@@ -544,8 +567,15 @@ class SightlineOverlayWindow(QWidget):
         px = bounds.width // 2 - pill_w // 2
         py = 12
 
-        painter.setPen(QPen(QColor(148, 163, 184, 110), 1.2))
-        painter.setBrush(QColor(15, 23, 42, 228))
+        border_hex = (
+            "#F59E0B"
+            if self._status_state == OverlayState.CONFIRM
+            else ("#EF4444" if self._status_state in (OverlayState.STOPPED, OverlayState.ERROR) else MODE_BORDER_COLORS.get(self._status_mode, "#38BDF8"))
+        )
+        border_col = QColor(border_hex)
+        border_col.setAlpha(185)
+        painter.setPen(QPen(border_col, 1.5))
+        painter.setBrush(QColor(15, 23, 42, 232))
         painter.drawRoundedRect(QRectF(px, py, pill_w, pill_h), 17.0, 17.0)
 
         painter.setPen(Qt.PenStyle.NoPen)

@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
 import os
+import shutil
+import subprocess
+import sys
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -16,6 +21,22 @@ import httpx
 from sightline.config import OllamaConfig
 
 logger = logging.getLogger(__name__)
+
+
+def find_ollama_binary() -> str | None:
+    """Locate the local Ollama executable on Windows or POSIX PATH."""
+    found = shutil.which("ollama")
+    if found:
+        return found
+    if sys.platform == "win32":
+        candidates = [
+            Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe",
+            Path(os.environ.get("PROGRAMFILES", "")) / "Ollama" / "ollama.exe",
+        ]
+        for cand in candidates:
+            if cand.exists():
+                return str(cand)
+    return None
 
 
 @dataclass(slots=True)
@@ -41,12 +62,15 @@ class OllamaClient:
     - Uses `trust_env=False` so corporate/system HTTP proxies never intercept 127.0.0.1.
     - Supports native `think: false` (fast single-step grounding) and `think: true` (recovery).
     - Handles Ollama's occasional Qwen XML tool-call parser glitch with an automatic clean retry.
+    - Automatic mid-session crash recovery: if loopback Ollama goes down, attempts to relaunch
+      `ollama serve` with the 8 GB VRAM environment variables and waits for `/api/tags`.
     - Exposes `/api/ps` VRAM residency checks (`size_vram` vs `size`) for RTX 3060 Ti 8 GB safety.
     - Provides non-blocking `warm_up()` called speculatively the moment push-to-talk begins.
     """
 
-    def __init__(self, config: OllamaConfig | None = None) -> None:
+    def __init__(self, config: OllamaConfig | None = None, auto_restart: bool = True) -> None:
         self.config = config or OllamaConfig()
+        self.auto_restart = auto_restart
         self.last_stats = StreamStats()
         self._client: httpx.AsyncClient | None = None
 
@@ -69,6 +93,47 @@ class OllamaClient:
         if self._client is not None and not self._client.is_closed:
             await self._client.aclose()
             self._client = None
+
+    async def try_restart_ollama(self, wait_s: float = 8.0) -> bool:
+        """Attempt to restart local `ollama serve` with 8 GB VRAM env vars if Ollama crashed mid-session."""
+        if not self.auto_restart:
+            return False
+        if not any(h in self.config.base_url for h in ("127.0.0.1", "localhost", "::1")):
+            return False
+        binary = find_ollama_binary()
+        if not binary:
+            return False
+
+        env = os.environ.copy()
+        env.setdefault("OLLAMA_KV_CACHE_TYPE", self.config.expected_kv_cache_type)
+        env.setdefault("OLLAMA_NUM_PARALLEL", str(self.config.expected_num_parallel))
+        env.setdefault("OLLAMA_MAX_LOADED_MODELS", str(self.config.expected_max_loaded_models))
+
+        try:
+            creation_flags = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
+            subprocess.Popen(
+                [binary, "serve"],
+                env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=creation_flags,
+            )
+        except OSError as exc:
+            logger.warning("Failed to relaunch Ollama automatically: %s", exc)
+            return False
+
+        client = self._get_client()
+        deadline = time.monotonic() + wait_s
+        while time.monotonic() < deadline:
+            try:
+                resp = await client.get("/api/tags", timeout=1.5)
+                if resp.status_code == 200:
+                    logger.info("Recovered local Ollama service automatically.")
+                    return True
+            except Exception:
+                pass
+            await asyncio.sleep(0.4)
+        return False
 
     async def warm_up(self) -> bool:
         """Speculatively load `qwen3.5:9b` into VRAM while user is speaking (zero token generation)."""
@@ -94,7 +159,7 @@ class OllamaClient:
         enable_thinking: bool = False,
         temperature: float | None = None,
     ) -> AsyncIterator[str]:
-        """Stream response text deltas from Ollama `/api/chat` with `think` control."""
+        """Stream response text deltas from Ollama `/api/chat` with `think` control and crash recovery."""
         client = self._get_client()
         user_msg: dict[str, Any] = {"role": "user", "content": user_prompt}
         if image_jpeg:
@@ -125,7 +190,7 @@ class OllamaClient:
         self.last_stats = stats
         t0 = time.perf_counter()
 
-        # Retry once on transient Ollama XML tool-call glitch if no tokens were yielded yet
+        # Retry once on transient XML parser glitch or Ollama mid-session crash if no tokens yielded
         for attempt in range(2):
             yielded_any = False
             try:
@@ -177,6 +242,12 @@ class OllamaClient:
                     else:
                         stats.total_ms = (time.perf_counter() - t0) * 1000.0
                         return
+            except httpx.ConnectError as exc:
+                if attempt == 0 and not yielded_any and await self.try_restart_ollama():
+                    continue
+                raise OllamaError(
+                    f"Cannot reach local Ollama at {self.config.base_url}: {exc}"
+                ) from exc
             except httpx.HTTPError as exc:
                 if attempt == 0 and not yielded_any:
                     logger.warning("Transient Ollama HTTP error, retrying once: %s", exc)
