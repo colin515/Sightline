@@ -54,8 +54,8 @@ function Invoke-DownloadWithRetry {
             } else {
                 Invoke-WebRequest -Uri $Url -OutFile $Destination -UseBasicParsing
             }
-            if (-not (Test-Path $Destination) -or (Get-Item $Destination).Length -lt 1024) {
-                throw "Downloaded file is missing or unexpectedly small."
+            if (-not (Test-Path $Destination) -or (Get-Item $Destination).Length -lt 16) {
+                throw "Downloaded file is missing or unexpectedly empty."
             }
             if ($ExpectedSha256) {
                 $actual = (Get-FileHash -Path $Destination -Algorithm SHA256).Hash.ToLower()
@@ -221,50 +221,59 @@ if ($SkipModelPull) {
 }
 
 # ------------------------------------------------------------------
-# Step 5: Download CPU-Only Parakeet TDT 0.6B v3 ONNX Speech Model
+# Step 5: Download CPU-Only Parakeet TDT 0.6B v3 ONNX Speech Model (Pinned SHA-256)
 # ------------------------------------------------------------------
 Write-Step 5 $TotalSteps "Downloading CPU-Only Parakeet TDT 0.6B v3 ONNX Speech Model"
 $sttDir = Join-Path $InstallDir "models\stt\parakeet-tdt-0.6b-v3"
 if ($SkipSttDownload) {
     Write-Warn "Skipping Parakeet V3 download (-SkipSttDownload)."
 } else {
-    $hfBase = "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/main"
+    $hfRev = "2b137ccbd5ba5421c1e1391a227af0ab94a9beb5"
+    $hfBase = "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/$hfRev"
     $sttFiles = @(
-        "encoder-model.int8.onnx",
-        "decoder_joint-model.int8.onnx",
-        "nemo128.onnx",
-        "vocab.txt",
-        "config.json"
+        @{ Name = "encoder-model.int8.onnx";       Sha256 = "e8d4ad9e39f32d3fa75d7b688bd125fb9e4e471f84ef633254d8407982c80642" },
+        @{ Name = "decoder_joint-model.int8.onnx"; Sha256 = "d72f8bc415771d70a03ce0bc5cb4d585ea1affb38d6c8177b44552915e5863b6" },
+        @{ Name = "vocab.txt";                     Sha256 = "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d" },
+        @{ Name = "config.json";                   Sha256 = "eaab520009b972fb278a2ecdadb80661031aac7d14cda8b23b6a89eefe1ddd1c" }
     )
     $allOk = $true
-    foreach ($file in $sttFiles) {
+    foreach ($entry in $sttFiles) {
+        $file = $entry.Name
+        $sha = $entry.Sha256
         $dest = Join-Path $sttDir $file
-        if ((Test-Path $dest) -and (Get-Item $dest).Length -gt 256) {
-            Write-Ok "Already present: $file"
-            continue
+        if (Test-Path $dest) {
+            $existingHash = (Get-FileHash -Path $dest -Algorithm SHA256).Hash.ToLower()
+            if ($existingHash -eq $sha) {
+                Write-Ok "Verified existing $file (SHA-256 match)"
+                continue
+            }
+            Remove-Item -Path $dest -Force -ErrorAction SilentlyContinue
         }
-        $ok = Invoke-DownloadWithRetry -Url "$hfBase/$file" -Destination $dest
+        $ok = Invoke-DownloadWithRetry -Url "$hfBase/$file" -Destination $dest -ExpectedSha256 $sha
         if (-not $ok) {
             $allOk = $false
             Write-Warn "Failed to download $file (Sightline will automatically fall back to faster-whisper CPU or retry on launch)."
         } else {
-            Write-Ok "Verified $file"
+            Write-Ok "Downloaded & SHA-256 verified $file"
         }
     }
     if ($allOk) {
-        Write-Ok "Parakeet TDT 0.6B v3 ONNX (CPU int8) installed in $sttDir"
+        Write-Ok "Parakeet TDT 0.6B v3 ONNX (CPU int8) verified in $sttDir"
     }
 }
 
 # ------------------------------------------------------------------
-# Step 6: Run Final Verification (`Sightline.exe doctor --json`)
+# Step 6: Run Final Verification (`SightlineCLI.exe doctor --json`)
 # ------------------------------------------------------------------
 Write-Step 6 $TotalSteps "Running Sightline Post-Install Diagnostics"
-$sightlineExe = Join-Path $InstallDir "Sightline.exe"
+$sightlineCli = Join-Path $InstallDir "SightlineCLI.exe"
+if (-not (Test-Path $sightlineCli)) {
+    $sightlineCli = Join-Path $InstallDir "Sightline.exe"
+}
 $reportPath = Join-Path $InstallDir "install-doctor.json"
-if (Test-Path $sightlineExe) {
+if (Test-Path $sightlineCli) {
     try {
-        $jsonOut = & $sightlineExe doctor --json
+        $jsonOut = & $sightlineCli doctor --json
         if ($jsonOut) {
             $jsonOut | Out-File -FilePath $reportPath -Encoding UTF8
             Write-Ok "Diagnostic report written to $reportPath"
@@ -273,7 +282,7 @@ if (Test-Path $sightlineExe) {
         Write-Warn "Sightline doctor reported warnings (see first-run screen): $_"
     }
 } else {
-    Write-Warn "Sightline.exe not found at $sightlineExe"
+    Write-Warn "Sightline executable not found in $InstallDir"
 }
 
 Write-Host ""

@@ -20,18 +20,19 @@ try {
     python -m PyInstaller --noconfirm --clean installer/sightline.spec
 
     $exePath = Join-Path $RepoRoot "dist\Sightline\Sightline.exe"
-    if (-not (Test-Path $exePath)) {
-        throw "PyInstaller failed to produce $exePath"
+    $cliPath = Join-Path $RepoRoot "dist\Sightline\SightlineCLI.exe"
+    if (-not (Test-Path $exePath) -or -not (Test-Path $cliPath)) {
+        throw "PyInstaller failed to produce Sightline.exe and SightlineCLI.exe"
     }
 
     if (-not $SkipSmokeTest) {
-        Write-Host "[3/4] Running smoke tests on built Sightline.exe..." -ForegroundColor Cyan
-        & $exePath --version
-        if ($LASTEXITCODE -ne 0) { throw "Sightline.exe --version failed" }
-        & $exePath doctor --offline --json
-        if ($LASTEXITCODE -ne 0) { throw "Sightline.exe doctor --offline failed" }
-        & $exePath simulate --headless
-        if ($LASTEXITCODE -ne 0) { throw "Sightline.exe simulate --headless failed" }
+        Write-Host "[3/4] Running smoke tests on built SightlineCLI.exe..." -ForegroundColor Cyan
+        & $cliPath --version
+        if ($LASTEXITCODE -ne 0) { throw "SightlineCLI.exe --version failed" }
+        & $cliPath doctor --offline --json
+        if ($LASTEXITCODE -ne 0) { throw "SightlineCLI.exe doctor --offline failed" }
+        & $cliPath simulate --headless
+        if ($LASTEXITCODE -ne 0) { throw "SightlineCLI.exe simulate --headless failed" }
     }
 
     Write-Host "[4/4] Compiling single installer SightlineSetup.exe with Inno Setup..." -ForegroundColor Cyan

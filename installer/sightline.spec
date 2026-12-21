@@ -1,11 +1,37 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller specification producing self-contained Windows bundle dist/Sightline/Sightline.exe."""
+"""PyInstaller specification producing self-contained Windows bundle:
+- dist/Sightline/Sightline.exe     (Windowed GUI Tray + Click-Through Overlay, zero CMD window)
+- dist/Sightline/SightlineCLI.exe  (Console CLI for `doctor --json`, `run`, `simulate`)
+Both share one `_internal/` runtime directory with PySide6, Win32/UIA, and CPU Voice STT bundled.
+"""
 
 from pathlib import Path
+
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
 
 ROOT = Path(SPECPATH).resolve().parent
 ICON_PATH = ROOT / "installer" / "assets" / "sightline.ico"
 MANIFEST_PATH = ROOT / "installer" / "sightline.manifest"
+
+extra_datas = []
+extra_binaries = []
+extra_hidden = []
+
+for pkg in ("onnx_asr", "onnxruntime", "faster_whisper", "ctranslate2", "sounddevice", "_sounddevice_data", "tokenizers"):
+    try:
+        extra_datas += collect_data_files(pkg)
+    except Exception:
+        pass
+    try:
+        extra_binaries += collect_dynamic_libs(pkg)
+    except Exception:
+        pass
+
+for pkg in ("onnx_asr", "faster_whisper"):
+    try:
+        extra_hidden += collect_submodules(pkg)
+    except Exception:
+        pass
 
 hiddenimports = [
     "sightline",
@@ -47,29 +73,63 @@ hiddenimports = [
     "pynput.mouse._win32",
     "comtypes",
     "uiautomation",
+    "onnxruntime",
+    "sounddevice",
+    *extra_hidden,
+]
+
+excludes = [
+    "tkinter",
+    "matplotlib",
+    "scipy",
+    "PySide6.QtWebEngine",
+    "PySide6.QtWebEngineCore",
+    "PySide6.QtWebEngineWidgets",
+    "PySide6.QtPdf",
+    "PySide6.Qt3DCore",
+    "torch",
+    "torchaudio",
 ]
 
 a = Analysis(
     [str(ROOT / "sightline" / "__main__.py")],
     pathex=[str(ROOT)],
-    binaries=[],
-    datas=[],
+    binaries=extra_binaries,
+    datas=extra_datas,
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=["tkinter", "matplotlib", "scipy", "PySide6.QtWebEngine", "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtPdf", "PySide6.Qt3DCore"],
+    excludes=excludes,
     noarchive=False,
 )
 
 pyz = PYZ(a.pure)
 
-exe = EXE(
+# 1. Windowed GUI executable (launched from Desktop / Start Menu / Windows Startup — no black CMD flash)
+exe_gui = EXE(
     pyz,
     a.scripts,
     [],
     exclude_binaries=True,
     name="Sightline",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=False,
+    console=False,
+    disable_windowed_traceback=False,
+    icon=str(ICON_PATH) if ICON_PATH.exists() else None,
+    manifest=str(MANIFEST_PATH) if MANIFEST_PATH.exists() else None,
+)
+
+# 2. Console CLI executable (clean stdout for `SightlineCLI.exe doctor --json`, `run`, `simulate`)
+exe_cli = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="SightlineCLI",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -81,7 +141,8 @@ exe = EXE(
 )
 
 coll = COLLECT(
-    exe,
+    exe_gui,
+    exe_cli,
     a.binaries,
     a.datas,
     strip=False,

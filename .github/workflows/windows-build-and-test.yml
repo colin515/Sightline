@@ -26,22 +26,23 @@ jobs:
           python-version: "3.12"
           cache: "pip"
 
-      - name: Install dependencies
+      - name: Install dependencies (core + CPU voice STT + dev)
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev]"
+          pip install -e ".[voice,dev]"
 
       - name: Lint (ruff) & Type Check (mypy)
         shell: pwsh
         run: |
-          ruff check sightline tests
+          ruff check sightline tests bench
           mypy sightline
 
       - name: Run full native Windows test suite (including Win32 UIA & PySide6 overlay)
         shell: pwsh
         run: |
           pytest -v --cov=sightline --cov-report=term-missing
+          python bench/benchmark_suite.py
 
       - name: Generate Windows multi-resolution icon
         shell: pwsh
@@ -49,24 +50,25 @@ jobs:
           python installer/generate_icon.py
           if (-not (Test-Path "installer/assets/sightline.ico")) { throw "Icon missing" }
 
-      - name: Build standalone Sightline.exe with PyInstaller
+      - name: Build standalone Sightline.exe & SightlineCLI.exe with PyInstaller
         shell: pwsh
         run: |
           python -m PyInstaller --noconfirm --clean installer/sightline.spec
           if (-not (Test-Path "dist/Sightline/Sightline.exe")) { throw "Sightline.exe not created" }
+          if (-not (Test-Path "dist/Sightline/SightlineCLI.exe")) { throw "SightlineCLI.exe not created" }
 
-      - name: Smoke test built Sightline.exe
+      - name: Smoke test built SightlineCLI.exe (version, doctor, simulate)
         shell: pwsh
         run: |
-          $exe = ".\dist\Sightline\Sightline.exe"
-          & $exe --version
+          $cli = ".\dist\Sightline\SightlineCLI.exe"
+          & $cli --version
           if ($LASTEXITCODE -ne 0) { throw "--version failed" }
 
-          $docJson = & $exe doctor --offline --json
+          $docJson = & $cli doctor --offline --json
           if ($LASTEXITCODE -ne 0) { throw "doctor --offline failed" }
           Write-Host $docJson
 
-          & $exe simulate --headless
+          & $cli simulate --headless
           if ($LASTEXITCODE -ne 0) { throw "simulate --headless failed" }
 
       - name: Validate setup_runtime.ps1 syntax and dry execution

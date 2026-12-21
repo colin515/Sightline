@@ -324,13 +324,27 @@ def parse_line(
         label = ""
         color = COLOR_HEX_MAP["blue"]
         duration_ms = 6000
-        for tok in rem:
+        i = 0
+        while i < len(rem):
+            tok = rem[i]
+            low_tok = tok.lower()
+            if low_tok == "duration" and i + 1 < len(rem):
+                if (d := _parse_duration(rem[i + 1])) is not None:
+                    duration_ms = d
+                i += 2
+                continue
+            if low_tok == "color" and i + 1 < len(rem):
+                if (c := _parse_color(rem[i + 1])) is not None:
+                    color = c
+                i += 2
+                continue
             if tok[0] in ('"', "'"):
                 label = _unquote(tok)
             elif (c := _parse_color(tok)) is not None:
                 color = c
             elif (d := _parse_duration(tok)) is not None:
                 duration_ms = d
+            i += 1
         if label and asks_for_secret(label):
             return ParseError(raw_line=raw, reason="Refused: overlay label asks for secret/password")
         args["label"] = label
@@ -359,13 +373,27 @@ def parse_line(
         label = ""
         color = COLOR_HEX_MAP["blue"]
         duration_ms = 6000
-        for tok in rem:
+        i = 0
+        while i < len(rem):
+            tok = rem[i]
+            low_tok = tok.lower()
+            if low_tok == "duration" and i + 1 < len(rem):
+                if (d := _parse_duration(rem[i + 1])) is not None:
+                    duration_ms = d
+                i += 2
+                continue
+            if low_tok == "color" and i + 1 < len(rem):
+                if (c := _parse_color(rem[i + 1])) is not None:
+                    color = c
+                i += 2
+                continue
             if tok[0] in ('"', "'"):
                 label = _unquote(tok)
             elif (c := _parse_color(tok)) is not None:
                 color = c
             elif (d := _parse_duration(tok)) is not None:
                 duration_ms = d
+            i += 1
         if label and asks_for_secret(label):
             return ParseError(raw_line=raw, reason="Refused: overlay arrow label asks for secret")
         args["label"] = label
@@ -389,11 +417,19 @@ def parse_line(
 
         text = ""
         duration_ms = 6000
-        for tok in rem:
+        i = 0
+        while i < len(rem):
+            tok = rem[i]
+            if tok.lower() == "duration" and i + 1 < len(rem):
+                if (d := _parse_duration(rem[i + 1])) is not None:
+                    duration_ms = d
+                i += 2
+                continue
             if tok[0] in ('"', "'"):
                 text = _unquote(tok)
             elif (d := _parse_duration(tok)) is not None:
                 duration_ms = d
+            i += 1
         if not text:
             return ParseError(raw_line=raw, reason='callout requires non-empty "<text>"')
         if asks_for_secret(text):

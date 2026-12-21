@@ -44,7 +44,7 @@ Source: "assets\sightline.ico"; DestDir: "{app}\assets"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\assets\sightline.ico"
-Name: "{group}\{#MyAppName} Diagnostics (Doctor)"; Filename: "{app}\{#MyAppExeName}"; Parameters: "doctor"; IconFilename: "{app}\assets\sightline.ico"
+Name: "{group}\{#MyAppName} Diagnostics (Doctor)"; Filename: "cmd.exe"; Parameters: "/k """"{app}\SightlineCLI.exe"" doctor"""; IconFilename: "{app}\assets\sightline.ico"
 Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\assets\sightline.ico"; Tasks: desktopicon
 
