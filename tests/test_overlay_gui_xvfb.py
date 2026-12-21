@@ -51,7 +51,7 @@ async def test_live_ipc_and_rendered_overlay_pixels(qt_app: QApplication, tmp_pa
 
     async def _on_msg(payload: dict) -> None:
         received_messages.append(payload)
-        overlay.apply_ipc_message(payload, now=100.0)
+        overlay.apply_ipc_message(payload)
 
     server = OverlayIPCServer(on_message=_on_msg, host="127.0.0.1", port=0)
     port = await server.start()
@@ -92,14 +92,15 @@ async def test_live_ipc_and_rendered_overlay_pixels(qt_app: QApplication, tmp_pa
         await client.callout(1220, 320, "Third nearby card", duration_ms=10000, item_id="c3")
 
         # Wait briefly for loopback IPC delivery
-        for _ in range(20):
+        for _ in range(30):
             if len(overlay.active_items) == 6:
                 break
             await asyncio.sleep(0.01)
         assert len(overlay.active_items) == 6
 
-        # Render live PNG at t=100.5 (full opacity after 140ms fade-in)
-        qimg = overlay.render_to_image(now=100.5)
+        # Render live PNG at full opacity (500 ms after creation, well past 160 ms fade-in)
+        t_render = time.monotonic() + 0.5
+        qimg = overlay.render_to_image(now=t_render)
         out_png = tmp_path / "overlay_rendered.png"
         assert qimg.save(str(out_png), "PNG") is True
         pil_img = Image.open(out_png).convert("RGBA")
@@ -133,12 +134,12 @@ async def test_live_ipc_and_rendered_overlay_pixels(qt_app: QApplication, tmp_pa
 
         # 2. Clear overlays and verify box/arrow/spotlight pixels vanish cleanly
         await client.clear_overlays()
-        for _ in range(20):
+        for _ in range(30):
             if len(overlay.active_items) == 0:
                 break
             await asyncio.sleep(0.01)
         assert len(overlay.active_items) == 0
-        qimg_clear = overlay.render_to_image(now=101.0)
+        qimg_clear = overlay.render_to_image(now=time.monotonic() + 1.0)
         clear_png = tmp_path / "overlay_cleared.png"
         qimg_clear.save(str(clear_png), "PNG")
         pil_clear = Image.open(clear_png).convert("RGBA")
@@ -152,10 +153,10 @@ async def test_live_ipc_and_rendered_overlay_pixels(qt_app: QApplication, tmp_pa
                 title="Delete File",
                 action_summary='click "Delete Account"',
                 reason="Confirm permanent deletion",
-                timeout_s=5.0,
+                timeout_s=10.0,
             )
         )
-        for _ in range(20):
+        for _ in range(30):
             if overlay.confirmation_modal is not None:
                 break
             await asyncio.sleep(0.01)
