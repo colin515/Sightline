@@ -120,6 +120,10 @@ class OnboardingDoctorDialog(QDialog):
         self.refresh_btn.clicked.connect(self.refresh_diagnostics)
         btn_row.addWidget(self.refresh_btn)
 
+        self.setup_btn = QPushButton("Auto-Setup / Pull Models")
+        self.setup_btn.clicked.connect(self._launch_runtime_setup)
+        btn_row.addWidget(self.setup_btn)
+
         self.demo_btn = QPushButton("Test Guide Mode Overlay")
         self.demo_btn.clicked.connect(self._run_guide_demo)
         btn_row.addWidget(self.demo_btn)
@@ -131,6 +135,31 @@ class OnboardingDoctorDialog(QDialog):
         layout.addLayout(btn_row)
 
         QTimer.singleShot(50, self.refresh_diagnostics)
+
+    def _launch_runtime_setup(self) -> None:
+        """Launch bundled setup_runtime.ps1 on Windows to pull missing Ollama/Parakeet models."""
+        import subprocess
+        import sys
+
+        script = self.config.data_dir / "installer" / "setup_runtime.ps1"
+        if sys.platform == "win32" and script.exists():
+            subprocess.Popen(
+                [
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(script),
+                    "-InstallDir",
+                    str(self.config.data_dir),
+                ]
+            )
+            self.status_banner.setText("Launched runtime installer in PowerShell — click Re-run Doctor once finished.")
+        else:
+            self.status_banner.setText(
+                f"Run `ollama pull {self.config.ollama.model}` (or re-run SightlineSetup.exe) to install missing models."
+            )
 
     def refresh_diagnostics(self) -> None:
         self.progress_bar.setValue(25)
@@ -173,13 +202,13 @@ class OnboardingDoctorDialog(QDialog):
 
 
 class SettingsDialog(QDialog):
-    """Settings & Hotkey configuration window."""
+    """Settings, Hotkey configuration, and Live GPU/VRAM residency monitor window."""
 
     def __init__(self, config: SightlineConfig, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.config = config
-        self.setWindowTitle(f"{__app_name__} Settings")
-        self.setMinimumWidth(440)
+        self.setWindowTitle(f"{__app_name__} Settings & VRAM Monitor")
+        self.setMinimumWidth(480)
         self.setWindowIcon(build_sightline_icon())
 
         form = QFormLayout(self)
@@ -198,7 +227,15 @@ class SettingsDialog(QDialog):
         self.hotkey_edit = QLineEdit(config.voice.ptt_hotkey)
         form.addRow("Push-to-Talk Hotkey:", self.hotkey_edit)
 
+        self.vram_label = QLabel("Click 'Check VRAM' to inspect GPU & Ollama residency.")
+        self.vram_label.setWordWrap(True)
+        form.addRow("GPU / VRAM:", self.vram_label)
+
         btn_row = QHBoxLayout()
+        vram_btn = QPushButton("Check VRAM")
+        vram_btn.clicked.connect(self.refresh_vram_status)
+        btn_row.addWidget(vram_btn)
+
         save_btn = QPushButton("Save")
         save_btn.clicked.connect(self._save)
         cancel_btn = QPushButton("Cancel")
@@ -206,6 +243,25 @@ class SettingsDialog(QDialog):
         btn_row.addWidget(save_btn)
         btn_row.addWidget(cancel_btn)
         form.addRow(btn_row)
+
+    def refresh_vram_status(self) -> None:
+        """Query local GPU telemetry and Ollama `/api/ps` VRAM residency."""
+        try:
+            asyncio.get_running_loop()
+            self.vram_label.setText("VRAM check deferred while async loop active.")
+            return
+        except RuntimeError:
+            pass
+        report = asyncio.run(run_doctor(self.config, offline=True))
+        if report.gpu_name:
+            self.vram_label.setText(
+                f"{report.gpu_name} ({report.gpu_vram_mb} MB VRAM) — "
+                f"KV cache target: {self.config.ollama.expected_kv_cache_type}"
+            )
+        else:
+            self.vram_label.setText(
+                f"No NVIDIA GPU telemetry detected (KV cache target: {self.config.ollama.expected_kv_cache_type})"
+            )
 
     def _save(self) -> None:
         self.config.safety.default_mode = OperationMode(self.mode_box.currentText())

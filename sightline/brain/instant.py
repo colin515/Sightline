@@ -10,10 +10,10 @@ from dataclasses import dataclass
 from sightline.models import ActionCommand
 
 _POLITE_PREFIX = re.compile(
-    r"^(?:hey\s+sightline|ok\s+sightline|sightline|please|can\s+you|could\s+you|would\s+you)\b[\s,]*",
+    r"^(?:hey\s+sightline|ok\s+sightline|sightline|please|bitte|can\s+you|could\s+you|would\s+you|kannst\s+du|könntest\s+du)\b[\s,]*",
     re.IGNORECASE,
 )
-_POLITE_SUFFIX = re.compile(r"[\s,]*(?:please|now|thanks|thank\s+you)[\s.!?]*$", re.IGNORECASE)
+_POLITE_SUFFIX = re.compile(r"[\s,]*(?:please|bitte|now|jetzt|thanks|danke|thank\s+you)[\s.!?]*$", re.IGNORECASE)
 _TASKY_WORDS = re.compile(
     r"\b(?:and|then|after|before|into|onto|where|which|that|because|until|while|click|type|search|find|highlight|explain|show)\b",
     re.IGNORECASE,
@@ -172,10 +172,48 @@ EXACT_COMMANDS: dict[str, tuple[str, dict[str, object], bool]] = {
     "go to top": ("hotkey", {"keys": ["ctrl", "home"]}, False),
     "scroll to bottom": ("hotkey", {"keys": ["ctrl", "end"]}, False),
     "go to bottom": ("hotkey", {"keys": ["ctrl", "end"]}, False),
+    # German & Swiss-German (de-DE / de-CH) zero-LLM commands
+    "stopp": ("done", {"summary": "Vom Benutzer gestoppt", "stop_signal": True}, False),
+    "abbrechen": ("done", {"summary": "Abgebrochen", "stop_signal": True}, False),
+    "overlay löschen": ("clear_overlays", {}, False),
+    "overlays löschen": ("clear_overlays", {}, False),
+    "overlay ausblenden": ("clear_overlays", {}, False),
+    "nächster tab": ("hotkey", {"keys": ["ctrl", "tab"]}, True),
+    "vorheriger tab": ("hotkey", {"keys": ["ctrl", "shift", "tab"]}, True),
+    "neuer tab": ("hotkey", {"keys": ["ctrl", "t"]}, True),
+    "tab schließen": ("hotkey", {"keys": ["ctrl", "w"]}, True),
+    "tab schliessen": ("hotkey", {"keys": ["ctrl", "w"]}, True),
+    "neu laden": ("hotkey", {"keys": ["ctrl", "r"]}, True),
+    "seite neu laden": ("hotkey", {"keys": ["ctrl", "r"]}, True),
+    "aktualisieren": ("hotkey", {"keys": ["ctrl", "r"]}, True),
+    "zurück": ("hotkey", {"keys": ["alt", "left"]}, True),
+    "vorwärts": ("hotkey", {"keys": ["alt", "right"]}, True),
+    "rückgängig": ("hotkey", {"keys": ["ctrl", "z"]}, False),
+    "wiederholen": ("hotkey", {"keys": ["ctrl", "y"]}, False),
+    "kopieren": ("hotkey", {"keys": ["ctrl", "c"]}, False),
+    "einfügen": ("hotkey", {"keys": ["ctrl", "v"]}, False),
+    "ausschneiden": ("hotkey", {"keys": ["ctrl", "x"]}, False),
+    "alles markieren": ("hotkey", {"keys": ["ctrl", "a"]}, False),
+    "speichern": ("hotkey", {"keys": ["ctrl", "s"]}, False),
+    "stumm": ("hotkey", {"keys": ["volume_mute"]}, False),
+    "ton aus": ("hotkey", {"keys": ["volume_mute"]}, False),
+    "lauter": ("hotkey", {"keys": ["volume_up"]}, False),
+    "leiser": ("hotkey", {"keys": ["volume_down"]}, False),
+    "fenster links": ("hotkey", {"keys": ["win", "left"]}, False),
+    "fenster rechts": ("hotkey", {"keys": ["win", "right"]}, False),
+    "maximieren": ("hotkey", {"keys": ["win", "up"]}, False),
+    "minimieren": ("hotkey", {"keys": ["win", "down"]}, False),
+    "desktop anzeigen": ("hotkey", {"keys": ["win", "d"]}, False),
+    "fenster schließen": ("hotkey", {"keys": ["alt", "f4"]}, False),
+    "fenster schliessen": ("hotkey", {"keys": ["alt", "f4"]}, False),
 }
 
 _SCROLL_RE = re.compile(
     r"^scroll\s+(up|down|left|right)(?:\s+(\d+|a\s+little|slightly|a\s+lot|far|more|page|half\s+page))?$",
+    re.IGNORECASE,
+)
+_DE_SCROLL_RE = re.compile(
+    r"^(?:scrolle?|nach)\s+(?:nach\s+)?(hoch|rauf|oben|runter|hinunter|unten|links|rechts)(?:\s+(\d+|ein\s+bisschen|wenig|viel|stark|weiter))?$",
     re.IGNORECASE,
 )
 _REPEAT_SCROLL_RE = re.compile(
@@ -331,6 +369,38 @@ class InstantRouter:
                 amount = 12
             elif mag_raw == "more":
                 amount = 5
+            self._last_scroll = ScrollMemory(direction=direction, amount=amount, timestamp=ts)
+            return [
+                ActionCommand(
+                    verb="scroll",
+                    args={"direction": direction, "amount": amount},
+                    raw_line=f"scroll {direction} {amount}",
+                    source="instant",
+                )
+            ]
+
+        # 2b. German / Swiss-German scroll ("scroll runter", "nach oben 6")
+        m_de_scroll = _DE_SCROLL_RE.match(low)
+        if m_de_scroll:
+            dir_map = {
+                "hoch": "up",
+                "rauf": "up",
+                "oben": "up",
+                "runter": "down",
+                "hinunter": "down",
+                "unten": "down",
+                "links": "left",
+                "rechts": "right",
+            }
+            direction = dir_map[m_de_scroll.group(1).lower()]
+            mag_raw = (m_de_scroll.group(2) or "").lower().strip()
+            amount = 4
+            if mag_raw.isdigit():
+                amount = max(1, min(30, int(mag_raw)))
+            elif mag_raw in ("ein bisschen", "wenig"):
+                amount = 2
+            elif mag_raw in ("viel", "stark"):
+                amount = 10
             self._last_scroll = ScrollMemory(direction=direction, amount=amount, timestamp=ts)
             return [
                 ActionCommand(
