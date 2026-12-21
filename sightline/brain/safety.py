@@ -76,19 +76,28 @@ _DENY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("fork_bomb", re.compile(r":\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:")),
 )
 
-# Destructive or irreversible UI button/dialog keywords requiring explicit confirmation
+# Destructive or irreversible UI button/dialog keywords (EN + DE/CH) requiring explicit confirmation
 _CONFIRM_UI_RE = re.compile(
     r"\b(?:delete(?:\s+account|\s+permanently|\s+forever|\s+all)?|permanently\s+delete|"
     r"remove\s+permanently|empty\s+(?:trash|recycle\s+bin)|format\s+drive|uninstall|"
     r"factory\s+reset|erase\s+all|wipe|destroy|revoke|terminate|"
     r"send(?:\s+email|\s+message|\s+now|\s+money)?|post\s+now|publish|submit\s+order|"
     r"pay\s+now|checkout|place\s+order|complete\s+purchase|confirm\s+payment|buy\s+now|"
-    r"transfer\s+funds|wire\s+transfer|close\s+without\s+saving|don'?t\s+save|discard\s+changes)\b",
+    r"transfer\s+funds|wire\s+transfer|close\s+without\s+saving|don'?t\s+save|discard\s+changes|"
+    r"(?:konto\s+|endgültig\s+|dauerhaft\s+|alle\s+)?löschen|papierkorb\s+leeren|"
+    r"deinstallieren|zurücksetzen|formatieren|"
+    r"jetzt\s+kaufen|zahlungspflichtig\s+bestellen|bestellung\s+abschließen|bestellung\s+abschliessen|"
+    r"jetzt\s+bezahlen|bezahlen|überweisen|geld\s+senden|absenden|senden|"
+    r"nicht\s+speichern|ohne\s+speichern\s+schließen|ohne\s+speichern\s+schliessen|verwerfen)\b",
     re.IGNORECASE,
 )
 
-# Safe back-out buttons inside scary dialogs (clicking Cancel/No inside a Delete dialog is safe!)
-_SAFE_BACKOUT_RE = re.compile(r"^(?:cancel|no|back|go\s+back|keep|keep\s+editing|never\s+mind|dismiss)$", re.IGNORECASE)
+# Safe back-out buttons inside scary dialogs (clicking Cancel/No/Abbrechen/Nein is always safe!)
+_SAFE_BACKOUT_RE = re.compile(
+    r"^(?:cancel|no|back|go\s+back|keep|keep\s+editing|never\s+mind|dismiss|"
+    r"abbrechen|nein|zurück|behalten|nicht\s+löschen)$",
+    re.IGNORECASE,
+)
 
 
 def normalize_shell_text(raw: str) -> str:

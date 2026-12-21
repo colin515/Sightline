@@ -79,7 +79,8 @@ See [`docs/FREEFALL_AUDIT.md`](docs/FREEFALL_AUDIT.md) for the full technical br
 | **`drive`** | Full Win32 `SendInput` + UIA + `DiffVerifier` | Full annotations + interactive Confirm modal | Full hands-free local automation |
 
 ### Hotkey Cheat Sheet
-- **`Ctrl + Space`** *(configurable)* — Hold for Push-to-Talk local voice command (starts speculative Ollama warm-up immediately).
+- **`Ctrl + Space`** *(configurable)* — Hold for Push-to-Talk local voice command (English & German/Swiss-German instant commands + speculative Ollama warm-up).
+- **`Ctrl + Shift + Space`** — Open the quick **Text Command Palette** from any Windows app.
 - **`Esc` × 2 (within 1.0 s)** — Global instant **Kill Switch**: aborts in-flight LLM streaming, stops typing/waits, clears queued actions, and flashes `STOPPED`.
 
 ---

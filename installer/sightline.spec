@@ -57,6 +57,7 @@ hiddenimports = [
     "sightline.win32.dpi",
     "sightline.win32.input_driver",
     "sightline.win32.hotkeys",
+    "sightline.win32.instance_lock",
     "sightline.ui.doctor",
     "sightline.ui.tray",
     "PySide6.QtCore",

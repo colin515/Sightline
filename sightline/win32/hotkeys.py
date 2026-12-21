@@ -24,17 +24,22 @@ class GlobalHotkeyListener:
         on_double_esc: Callable[[], None],
         on_ptt_press: Callable[[], None] | None = None,
         on_ptt_release: Callable[[], None] | None = None,
+        on_palette_trigger: Callable[[], None] | None = None,
         ptt_hotkey: str = "ctrl+space",
+        palette_hotkey: str = "ctrl+shift+space",
         double_esc_window_s: float = 1.0,
     ) -> None:
         self._on_double_esc = on_double_esc
         self._on_ptt_press = on_ptt_press
         self._on_ptt_release = on_ptt_release
+        self._on_palette_trigger = on_palette_trigger
         self._ptt_keys = {part.strip().lower() for part in ptt_hotkey.split("+") if part.strip()}
+        self._palette_keys = {part.strip().lower() for part in palette_hotkey.split("+") if part.strip()}
         self._double_esc_window_s = double_esc_window_s
 
         self._pressed: set[str] = set()
         self._ptt_active = False
+        self._palette_fired = False
         self._last_esc_t = 0.0
         self._lock = threading.Lock()
         self._listener: object | None = None
@@ -63,6 +68,7 @@ class GlobalHotkeyListener:
         ts = time.monotonic() if now is None else now
         fire_kill = False
         fire_ptt_press = False
+        fire_palette = False
 
         with self._lock:
             if key_name == "esc":
@@ -75,9 +81,18 @@ class GlobalHotkeyListener:
             if key_name:
                 self._pressed.add(key_name)
                 if (
+                    self._palette_keys
+                    and not self._palette_fired
+                    and self._palette_keys.issubset(self._pressed)
+                ):
+                    self._palette_fired = True
+                    fire_palette = True
+                elif (
                     self._ptt_keys
                     and not self._ptt_active
+                    and not self._palette_fired
                     and self._ptt_keys.issubset(self._pressed)
+                    and not (self._palette_keys and self._palette_keys.issubset(self._pressed))
                 ):
                     self._ptt_active = True
                     fire_ptt_press = True
@@ -87,6 +102,11 @@ class GlobalHotkeyListener:
                 self._on_double_esc()
             except Exception:
                 logger.exception("Error in double-Esc kill switch callback")
+        if fire_palette and self._on_palette_trigger is not None:
+            try:
+                self._on_palette_trigger()
+            except Exception:
+                logger.exception("Error in Command Palette hotkey callback")
         if fire_ptt_press and self._on_ptt_press is not None:
             try:
                 self._on_ptt_press()
@@ -99,6 +119,8 @@ class GlobalHotkeyListener:
         with self._lock:
             if key_name:
                 self._pressed.discard(key_name)
+            if self._palette_fired and not self._palette_keys.issubset(self._pressed):
+                self._palette_fired = False
             if self._ptt_active and not self._ptt_keys.issubset(self._pressed):
                 self._ptt_active = False
                 fire_ptt_release = True

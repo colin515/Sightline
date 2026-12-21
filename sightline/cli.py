@@ -54,6 +54,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def _launch_desktop_app(config: SightlineConfig) -> int:
     ensure_dpi_aware()
+    from PySide6.QtCore import QObject, Signal
     from PySide6.QtWidgets import QApplication
 
     from sightline.overlay.overlay_app import SightlineOverlayWindow
@@ -61,6 +62,12 @@ def _launch_desktop_app(config: SightlineConfig) -> int:
     from sightline.runtime import DesktopRuntime
     from sightline.ui.tray import SightlineTrayApp
     from sightline.win32.hotkeys import GlobalHotkeyListener
+    from sightline.win32.instance_lock import SingleInstanceLock
+
+    lock = SingleInstanceLock(lock_dir=config.data_dir)
+    if not lock.acquire():
+        print("Sightline is already running in this session.")
+        return 0
 
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
@@ -73,18 +80,15 @@ def _launch_desktop_app(config: SightlineConfig) -> int:
     runtime = DesktopRuntime(config=config, overlay=bridge)
     runtime.start()
 
-    hotkeys = GlobalHotkeyListener(
-        on_double_esc=lambda: runtime.trigger_kill("STOPPED (Double-Esc)"),
-        on_ptt_press=runtime.on_ptt_press,
-        on_ptt_release=runtime.on_ptt_release,
-        ptt_hotkey=config.voice.ptt_hotkey,
-        double_esc_window_s=config.safety.double_esc_window_s,
-    )
-    hotkeys.start()
+    class _PaletteBus(QObject):
+        open_palette = Signal()
+
+    palette_bus = _PaletteBus()
 
     def _shutdown() -> None:
         hotkeys.stop()
         runtime.stop()
+        lock.release()
 
     def _submit_command(txt: str) -> None:
         runtime.submit_text_goal(txt)
@@ -96,10 +100,25 @@ def _launch_desktop_app(config: SightlineConfig) -> int:
         on_submit_command=_submit_command,
         on_quit=_shutdown,
     )
+    palette_bus.open_palette.connect(tray_app.show_command_palette)
+
+    hotkeys = GlobalHotkeyListener(
+        on_double_esc=lambda: runtime.trigger_kill("STOPPED (Double-Esc)"),
+        on_ptt_press=runtime.on_ptt_press,
+        on_ptt_release=runtime.on_ptt_release,
+        on_palette_trigger=palette_bus.open_palette.emit,
+        ptt_hotkey=config.voice.ptt_hotkey,
+        double_esc_window_s=config.safety.double_esc_window_s,
+    )
+    hotkeys.start()
+
     if not config.onboarding_completed:
         tray_app.show_onboarding()
 
-    return int(app.exec())
+    try:
+        return int(app.exec())
+    finally:
+        _shutdown()
 
 
 def main(argv: list[str] | None = None) -> int:
