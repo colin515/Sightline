@@ -1,0 +1,40 @@
+# Sightline Engineering Decisions Log
+
+This file records autonomous architectural and engineering decisions made during development so every trade-off is transparent and traceable.
+
+---
+
+## DEC-001: Native Ollama `/api/chat` Protocol over OpenAI-Compatible Shims
+- **Date:** 2026-12-21
+- **Decision:** Communicate directly with Ollama's native REST API (`http://127.0.0.1:11434/api/chat`, `/api/tags`, `/api/show`, `/api/ps`) using `httpx` async streaming with `trust_env=False` (bypassing system proxies on loopback).
+- **Rationale:** Native `/api/chat` gives clean, first-class control over `think: false | true` (`enable_thinking`), `keep_alive`, `options.num_ctx`, `options.temperature`, exact token/timing metrics (`eval_count`, `prompt_eval_duration`, `eval_duration`), and live VRAM residency inspection via `/api/ps` (`size_vram` vs `size`) to guarantee `qwen3.5:9b` stays 100% inside 8 GB VRAM on RTX 3060 Ti.
+
+## DEC-002: Dual Coordinate Model — UIA `#id` First + Qwen3.5 `norm1000` Fallback
+- **Date:** 2026-12-21
+- **Decision:** Prefer numbered Windows UI Automation IDs (`#1..#N`) for all interactive actions and overlay anchors, and use Qwen3.5's native `0–1000` normalized grid (`norm1000`) for coordinate-based actions/drawings, mapped cleanly to physical virtual-screen pixels with per-monitor DPI awareness (`PER_MONITOR_AWARE_V2`).
+- **Rationale:** Reverse-engineering Freefall confirmed Qwen3.5 natively grounds on a `0–1000` coordinate grid. Combining `#id` targeting (with pre-click bbox re-verification and `SendInput` center fallback) with `norm1000` coordinate mapping eliminates both off-by-scale errors and UIA-patternless widget failures.
+
+## DEC-003: Single-Language Python + PySide6 Architecture for Windows-Only Velocity & Reliability
+- **Date:** 2026-12-21
+- **Decision:** Build Brain, Win32/UIA Driver, CPU ONNX Voice STT, PySide6 Overlay, and System Tray in one cohesive typed Python 3.12 codebase packaged into a standalone `Sightline.exe` via PyInstaller and wrapped in Inno Setup (`SightlineSetup.exe`).
+- **Rationale:** Freefall split its codebase across Python, Swift, and Rust, leaving Windows as a crippled headless preview without overlays, tray UI, Drive mode, or confirmation modals. A unified Python + PySide6 + `ctypes` Win32/UIA stack delivers full native Windows overlays (`WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE` + `WDA_EXCLUDEFROMCAPTURE`), low-latency localhost IPC, zero runtime Python dependency for end users via PyInstaller, and 100% testability on both Linux Xvfb and real `windows-latest` CI.
+
+## DEC-004: Clean Platform Abstraction Boundaries (`PlatformBackend`)
+- **Date:** 2026-12-21
+- **Decision:** Encapsulate Win32 `SendInput`, `UIAutomation`, `EnumDisplayMonitors`/`GetDpiForMonitor`, and global low-level hotkeys behind strict typed Protocol interfaces (`InputDriver`, `UIAProvider`, `ScreenCapturer`, `HotkeyListener`), with real Windows ctypes/COM implementations in `sightline/win32/` and deterministic high-fidelity simulated adapters for cross-platform E2E tests and `sightline simulate`.
+- **Rationale:** Ensures zero runtime stubs on Windows while enabling full end-to-end automated testing on Linux headless CI and native Windows integration tests on GitHub Actions `windows-latest`.
+
+## DEC-005: CPU-Only Parakeet TDT 0.6B v3 ONNX + `faster-whisper` Int8 Fallback
+- **Date:** 2026-12-21
+- **Decision:** Run `onnx-asr` / `onnxruntime` strictly with `CPUExecutionProvider` (and bounded intra-op thread count) for Parakeet TDT 0.6B v3 (`nemo-parakeet-tdt-0.6b-v3`), falling back automatically to `faster-whisper` (`small`/`base`, `compute_type="int8"`, `device="cpu"`). Never allocate GPU VRAM for STT.
+- **Rationale:** RTX 3060 Ti has 8 GB VRAM; `qwen3.5:9b` (Q4_K_M ~6.6 GB + q4_0 KV cache) needs the full VRAM headroom. Keeping STT on the i5-11400F CPU guarantees zero OOM or CPU-offload stalls in Ollama.
+
+## DEC-006: Post-Action `DiffVerifier` + Adaptive `enable_thinking` Escalation
+- **Date:** 2026-12-21
+- **Decision:** Every mutating action (`click`, `double_click`, `type`, `hotkey`) is verified by combining UIA tree hash diff, local target-patch perceptual diff, and global frame diff. Fast single-step turns run with `enable_thinking=False`; on a detected no-op, focus failure, unsubmitted field, or spatial oscillation, the orchestrator automatically injects structured corrective feedback and toggles `enable_thinking=True` for recovery.
+- **Rationale:** Keeps normal turns snappy (<2s on RTX 3060 Ti) while breaking the blind retry loops observed in Freefall.
+
+## DEC-007: Overlay Rendering Safety & Collision Avoidance
+- **Date:** 2026-12-21
+- **Decision:** Apply `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` on Windows so screen captures never see Sightline's own overlay. Run deterministic bounding-box collision avoidance on callout/label cards so annotations stay on-screen and never occlude each other or their target UI controls. Reject any overlay text attempting to solicit passwords/PINs/2FA codes.
+- **Rationale:** Prevents visual feedback loops during multi-turn execution, keeps Guide mode readable even on dense 1440p layouts, and defends against webpage prompt injection.
