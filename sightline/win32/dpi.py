@@ -132,7 +132,7 @@ def list_monitors() -> list[MonitorInfo]:
     def _callback(
         hmonitor: int,
         _hdc: int,
-        _lprect: ctypes.POINTER(wintypes.RECT),
+        _lprect: object,
         _lparam: int,
     ) -> bool:
         info = MONITORINFOEXW()

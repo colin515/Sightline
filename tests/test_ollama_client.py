@@ -1,0 +1,150 @@
+"""Tests for native OllamaClient against a real loopback HTTP server simulating Ollama /api/*."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Any
+
+import pytest
+
+from sightline.brain.ollama_client import OllamaClient
+from sightline.config import OllamaConfig
+
+
+class _MockOllamaServer:
+    """Minimal loopback HTTP/1.1 server speaking Ollama's native /api/chat, /api/tags, /api/ps."""
+
+    def __init__(self, fail_first_chat_xml: bool = False) -> None:
+        self.fail_first_chat_xml = fail_first_chat_xml
+        self.received_payloads: list[dict[str, Any]] = []
+        self._chat_attempts = 0
+        self._server: asyncio.AbstractServer | None = None
+        self.port = 0
+
+    async def start(self) -> str:
+        self._server = await asyncio.start_server(self._handle, "127.0.0.1", 0)
+        self.port = int(self._server.sockets[0].getsockname()[1])
+        return f"http://127.0.0.1:{self.port}"
+
+    async def stop(self) -> None:
+        if self._server is not None:
+            self._server.close()
+            await self._server.wait_closed()
+
+    async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            req_line = (await reader.readline()).decode("utf-8", errors="replace")
+            if not req_line:
+                return
+            parts = req_line.strip().split(" ")
+            path = parts[1] if len(parts) > 1 else "/"
+            content_len = 0
+            while True:
+                hdr = await reader.readline()
+                if hdr in (b"\r\n", b"\n", b""):
+                    break
+                name, _, val = hdr.decode("utf-8", errors="replace").partition(":")
+                if name.lower() == "content-length":
+                    content_len = int(val.strip())
+            body = await reader.readexactly(content_len) if content_len > 0 else b""
+            payload = json.loads(body.decode("utf-8")) if body else {}
+
+            if path == "/api/tags":
+                resp_body = json.dumps({"models": [{"name": "qwen3.5:9b"}]}).encode("utf-8")
+                self._write_response(writer, 200, "application/json", resp_body)
+            elif path == "/api/ps":
+                resp_body = json.dumps(
+                    {
+                        "models": [
+                            {
+                                "name": "qwen3.5:9b",
+                                "size": 7_100_000_000,
+                                "size_vram": 7_100_000_000,
+                            }
+                        ]
+                    }
+                ).encode("utf-8")
+                self._write_response(writer, 200, "application/json", resp_body)
+            elif path == "/api/chat":
+                self.received_payloads.append(payload)
+                if not payload.get("stream", True):
+                    self._write_response(writer, 200, "application/json", b'{"done":true}')
+                    return
+                self._chat_attempts += 1
+                if self.fail_first_chat_xml and self._chat_attempts == 1:
+                    self._write_response(
+                        writer,
+                        500,
+                        "application/json",
+                        b'{"error":"xml syntax error: tool call parsing failed"}',
+                    )
+                    return
+                chunks = [
+                    {"message": {"role": "assistant", "content": "click #1\n"}, "done": False},
+                    {
+                        "message": {"role": "assistant", "content": 'done "Clicked"'},
+                        "done": True,
+                        "eval_count": 12,
+                        "prompt_eval_count": 150,
+                        "done_reason": "stop",
+                    },
+                ]
+                ndjson = "\n".join(json.dumps(c) for c in chunks) + "\n"
+                self._write_response(writer, 200, "application/x-ndjson", ndjson.encode("utf-8"))
+            else:
+                self._write_response(writer, 404, "application/json", b'{"error":"not found"}')
+            await writer.drain()
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    def _write_response(
+        self, writer: asyncio.StreamWriter, status: int, ctype: str, body: bytes
+    ) -> None:
+        head = (
+            f"HTTP/1.1 {status} OK\r\n"
+            f"Content-Type: {ctype}\r\n"
+            f"Content-Length: {len(body)}\r\n"
+            f"Connection: close\r\n\r\n"
+        ).encode("ascii")
+        writer.write(head + body)
+
+
+@pytest.mark.asyncio
+async def test_ollama_client_streaming_think_toggle_warmup_health_and_xml_retry() -> None:
+    srv = _MockOllamaServer(fail_first_chat_xml=True)
+    base_url = await srv.start()
+    client = OllamaClient(OllamaConfig(base_url=base_url, model="qwen3.5:9b"))
+    try:
+        assert await client.warm_up() is True
+        health = await client.health()
+        assert health["reachable"] is True
+        assert health["model_installed"] is True
+        assert health["vram_fully_resident"] is True
+
+        # Streaming chat with automatic retry after Ollama's Qwen XML tool-call glitch
+        deltas: list[str] = []
+        async for d in client.stream_chat(
+            system_prompt="sys",
+            user_prompt="user",
+            image_jpeg=b"\xff\xd8\xff\xd9",
+            enable_thinking=False,
+        ):
+            deltas.append(d)
+        assert "".join(deltas) == 'click #1\ndone "Clicked"'
+        assert client.last_stats.eval_count == 12
+        assert client.last_stats.truncated is False
+
+        # Verify think=False was sent on fast turn, then think=True on recovery turn
+        chat_payloads = [p for p in srv.received_payloads if p.get("stream") is True]
+        assert chat_payloads[-1]["think"] is False
+        assert "images" in chat_payloads[-1]["messages"][1]
+
+        async for _ in client.stream_chat("sys", "recover", enable_thinking=True):
+            pass
+        chat_payloads2 = [p for p in srv.received_payloads if p.get("stream") is True]
+        assert chat_payloads2[-1]["think"] is True
+    finally:
+        await client.aclose()
+        await srv.stop()

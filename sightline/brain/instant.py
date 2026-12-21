@@ -208,6 +208,44 @@ _FORBIDDEN_OPEN_TARGETS = frozenset(
         "folder",
         "settings",
         "account",
+        "preferences",
+        "profile",
+        "options",
+        "properties",
+        "sidebar",
+        "panel",
+        "inbox",
+        "notifications",
+        "extensions",
+    }
+)
+
+_UI_SUBTARGET_WORDS = frozenset(
+    {
+        "settings",
+        "preferences",
+        "menu",
+        "dialog",
+        "modal",
+        "popup",
+        "panel",
+        "sidebar",
+        "profile",
+        "account",
+        "options",
+        "tab",
+        "page",
+        "video",
+        "playlist",
+        "channel",
+        "comments",
+        "inbox",
+        "notifications",
+        "extensions",
+        "properties",
+        "history",
+        "downloads",
+        "bookmarks",
     }
 )
 
@@ -351,15 +389,19 @@ class InstantRouter:
                     )
                 ]
 
-        # 6. Open/focus simple app name (reject multi-step / tasky phrasing)
+        # 6. Open/focus simple app name (reject multi-step / in-app UI navigation / file extensions)
         m_open = _OPEN_APP_RE.match(norm)
         if m_open and not _TASKY_WORDS.search(norm):
             target = m_open.group(1).strip()
             target_low = target.lower()
             words = target.split()
+            words_low = [w.lower() for w in words]
+            has_file_ext = bool(re.search(r"\.[a-z0-9]{2,5}$", target_low)) and not target_low.endswith(".exe")
             if (
                 1 <= len(words) <= 3
+                and not has_file_ext
                 and target_low not in _FORBIDDEN_OPEN_TARGETS
+                and not any(w in _UI_SUBTARGET_WORDS for w in words_low)
                 and not target_low.startswith(("http", "www."))
             ):
                 return [

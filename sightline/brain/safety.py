@@ -66,7 +66,7 @@ _DENY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("win_del_force", re.compile(r"\b(?:del|erase)\b[^\n]*(?:/[sqf]|-force|-recurse)", re.IGNORECASE)),
     ("win_rd_rmdir", re.compile(r"\b(?:rd|rmdir|deltree)\b[^\n]*(?:/s|/q)", re.IGNORECASE)),
     ("ps_remove_item", re.compile(r"\b(?:remove-item|ri)\b[^\n]*(?:-recurse|-force)", re.IGNORECASE)),
-    ("disk_format", re.compile(r"\b(?:format(?:\.com)?\s+[a-z]:|diskpart|clear-disk|format-volume|remove-partition)\b", re.IGNORECASE)),
+    ("disk_format", re.compile(r"\b(?:format(?:\.com)?\s+[a-z]:|(?:diskpart|clear-disk|format-volume|remove-partition)\b)", re.IGNORECASE)),
     ("boot_reg_vss", re.compile(r"\b(?:bcdedit|vssadmin\s+delete|wmic\s+shadowcopy\s+delete|cipher\s+/w|reg\s+(?:delete|import|restore)|sc\s+delete)\b", re.IGNORECASE)),
     ("power_shutdown", re.compile(r"\b(?:shutdown|stop-computer|restart-computer)\b", re.IGNORECASE)),
     ("ps_encoded", re.compile(r"\b(?:powershell|pwsh)\b[^\n]*[-–—](?:e|en|enc|enco|encod|encode|encoded|encodedc|encodedcommand)\b", re.IGNORECASE)),
@@ -105,14 +105,17 @@ def normalize_shell_text(raw: str) -> str:
     no_escape = re.sub(r"[\^`]", "", cleaned)
     variants.append(no_escape)
 
-    # 3. Collapse empty quote splits (`rm"" -rf`, `Remove''-Item`) and PowerShell concat (`'Remove'+'-Item'`)
-    no_quotes = re.sub(r"""['"]\s*\+\s*['"]|''|"" """, "", no_escape)
-    no_quotes = re.sub(r"""['"]\s*\+\s*['"]|''|""|\$\{IFS\}|\$IFS""", " ", no_quotes)
-    no_quotes = re.sub(r"""(?<=[A-Za-z0-9_-])['"](?=[A-Za-z0-9_-])""", "", no_escape)
-    variants.append(no_quotes)
+    # 3. Collapse PowerShell string concat (`'Remove'+'-Item'`), empty quotes (`rm""`), and $IFS
+    concat_fixed = re.sub(r"""['"]\s*\+\s*['"]""", "", no_escape)
+    concat_fixed = re.sub(r"""''|"" """, "", concat_fixed)
+    concat_fixed = re.sub(r"""\$\{IFS\}|\$IFS""", " ", concat_fixed)
+    concat_fixed = re.sub(r"""(?<=[A-Za-z0-9_-])['"](?=[A-Za-z0-9_-])""", "", concat_fixed)
+    # Strip surrounding quotes/parens from PowerShell call operator `& ('Remove-Item')`
+    concat_fixed = re.sub(r"""['"]""", "", concat_fixed)
+    variants.append(concat_fixed)
 
     # 4. Remove empty/splitting cmd `%var%` and `!var!` tokens between letters
-    no_vars = re.sub(r"%[A-Za-z0-9_]*%|![A-Za-z0-9_]*!", "", no_quotes)
+    no_vars = re.sub(r"%[A-Za-z0-9_]*%|![A-Za-z0-9_]*!", "", concat_fixed)
     variants.append(no_vars)
 
     return "\n".join(variants)

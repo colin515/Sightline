@@ -254,7 +254,10 @@ class LocalSTTEngine:
 
         with self._lock:
             if self._backend_name == "parakeet_onnx_cpu":
-                raw = self._model.recognize(trimmed, sample_rate=self.config.sample_rate)
+                # Parakeet TDT Conformer 8x subsampling benefits from 250ms silence margins on short commands
+                pad = np.zeros(int(self.config.sample_rate * 0.25), dtype=np.float32)
+                padded = np.concatenate([pad, trimmed, pad])
+                raw = self._model.recognize(padded, sample_rate=self.config.sample_rate)
                 text = raw if isinstance(raw, str) else " ".join(str(x) for x in raw)
             else:
                 segments, _info = self._model.transcribe(

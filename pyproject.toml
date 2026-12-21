@@ -52,7 +52,7 @@ line-length = 105
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
-ignore = ["E501", "SIM105", "SIM108", "RUF001", "RUF002", "RUF003"]
+ignore = ["E501", "SIM102", "SIM105", "SIM108", "RUF001", "RUF002", "RUF003"]
 
 [tool.mypy]
 python_version = "3.11"
@@ -64,5 +64,6 @@ check_untyped_defs = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 addopts = "-q"

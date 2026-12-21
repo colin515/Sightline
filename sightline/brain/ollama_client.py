@@ -214,7 +214,7 @@ class OllamaClient:
             info["installed_models"] = models
             target = self.config.model.lower()
             info["model_installed"] = any(
-                m.lower() == target or m.lower().startswith(target + ":") or target.split(":")[0] == m.lower().split(":")[0] and target == m.lower()
+                m.lower() == target or m.lower().startswith(target + ":") or (target.split(":")[0] == m.lower().split(":")[0] and target == m.lower())
                 for m in models
             )
             if not info["model_installed"] and ":" not in target:

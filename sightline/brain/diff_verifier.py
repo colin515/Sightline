@@ -44,18 +44,14 @@ class SpatialRepeatDetector:
         for prev in self._history[-6:]:
             if prev.verb != fp.verb or prev.uia_hash_before != fp.uia_hash_before:
                 continue
-            if fp.element_id is not None and prev.element_id == fp.element_id:
-                matches += 1
-            elif (
+            if (fp.element_id is not None and prev.element_id == fp.element_id) or (
                 fp.target_x is not None
                 and fp.target_y is not None
                 and prev.target_x is not None
                 and prev.target_y is not None
                 and abs(fp.target_x - prev.target_x) <= self.spatial_radius_px
                 and abs(fp.target_y - prev.target_y) <= self.spatial_radius_px
-            ):
-                matches += 1
-            elif fp.detail and prev.detail == fp.detail:
+            ) or (fp.detail and prev.detail == fp.detail):
                 matches += 1
 
         self._history.append(fp)
