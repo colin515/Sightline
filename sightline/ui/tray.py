@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMenu,
+    QProgressBar,
     QPushButton,
     QSystemTrayIcon,
     QTextEdit,
@@ -70,7 +71,7 @@ def export_icon_png(target: Path, size: int = 256) -> Path:
 
 
 class OnboardingDoctorDialog(QDialog):
-    """First-run onboarding, live diagnostics ('Doctor'), and interactive 'Test Guide Mode' window."""
+    """First-run onboarding, live diagnostics ('Doctor'), progress bar, and 'Test Guide Mode' tutorial."""
 
     def __init__(
         self,
@@ -82,23 +83,32 @@ class OnboardingDoctorDialog(QDialog):
         self.config = config
         self._on_test_guide = on_test_guide
 
-        self.setWindowTitle(f"{__app_name__} v{__version__} — Setup & Diagnostics")
-        self.setMinimumSize(640, 460)
+        self.setWindowTitle(f"{__app_name__} v{__version__} — First-Run Setup & Diagnostics")
+        self.setMinimumSize(680, 500)
         self.setWindowIcon(build_sightline_icon())
 
         layout = QVBoxLayout(self)
 
         header = QLabel(
-            f"<b>{__app_name__}</b> — 100% Local Windows AI Assistant (Ollama <code>{config.ollama.model}</code>)"
+            f"<h3>{__app_name__} v{__version__}</h3>"
+            f"100% Local Windows AI Assistant &bull; Ollama <code>{config.ollama.model}</code> &bull; CPU Parakeet V3 ONNX"
         )
         header.setWordWrap(True)
         layout.addWidget(header)
 
         tips = QLabel(
             f"Push-to-Talk: <b>{config.voice.ptt_hotkey.upper()}</b> &nbsp;|&nbsp; "
-            "Emergency Kill Switch: <b>Double-Esc</b> &nbsp;|&nbsp; Zero Cloud Telemetry"
+            "Emergency Kill Switch: <b>Double-Esc</b> &nbsp;|&nbsp; Zero Cloud APIs"
         )
         layout.addWidget(tips)
+
+        self.status_banner = QLabel("Checking local runtime readiness…")
+        layout.addWidget(self.status_banner)
+
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(0)
+        layout.addWidget(self.progress_bar)
 
         self.diag_output = QTextEdit()
         self.diag_output.setReadOnly(True)
@@ -115,6 +125,7 @@ class OnboardingDoctorDialog(QDialog):
         btn_row.addWidget(self.demo_btn)
 
         self.close_btn = QPushButton("Start Sightline")
+        self.close_btn.setDefault(True)
         self.close_btn.clicked.connect(self._finish_onboarding)
         btn_row.addWidget(self.close_btn)
         layout.addLayout(btn_row)
@@ -122,7 +133,9 @@ class OnboardingDoctorDialog(QDialog):
         QTimer.singleShot(50, self.refresh_diagnostics)
 
     def refresh_diagnostics(self) -> None:
-        self.diag_output.setPlainText("Checking GPU, VRAM env vars, Ollama, Parakeet STT, and DPI…")
+        self.progress_bar.setValue(25)
+        self.status_banner.setText("Checking GPU, 8 GB VRAM env vars, Ollama, Parakeet STT, and DPI…")
+        self.diag_output.setPlainText("Running diagnostics…")
         try:
             try:
                 asyncio.get_running_loop()
@@ -130,11 +143,23 @@ class OnboardingDoctorDialog(QDialog):
             except RuntimeError:
                 has_running_loop = False
             if has_running_loop:
+                self.progress_bar.setValue(100)
+                self.status_banner.setText("Ready (async loop active)")
                 self.diag_output.setPlainText("Diagnostics deferred while async event loop is active.")
                 return
             report = asyncio.run(run_doctor(self.config, offline=False))
+            passed = sum(1 for c in report.checks if c.status in ("ok", "skipped"))
+            total = max(1, len(report.checks))
+            pct = round(100 * passed / total)
+            self.progress_bar.setValue(pct)
+            if report.ok:
+                self.status_banner.setText(f"✅ All required checks green ({passed}/{total}) — Sightline is ready!")
+            else:
+                self.status_banner.setText(f"⚠ Action needed ({passed}/{total} checks green) — see Fix hints below.")
             self.diag_output.setPlainText(format_doctor_report(report))
         except Exception as exc:
+            self.progress_bar.setValue(0)
+            self.status_banner.setText("⚠ Diagnostic check encountered an error")
             self.diag_output.setPlainText(f"Diagnostic error: {exc}")
 
     def _run_guide_demo(self) -> None:

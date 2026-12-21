@@ -273,6 +273,21 @@ class Win32InputDriver:
         )
         return inp
 
+    def _wait_for_modifiers_released(self, max_wait_s: float = 0.18) -> None:
+        """Wait briefly if Ctrl/Alt/Shift is still physically held (e.g., right after Ctrl+Space PTT).
+
+        Prevents an instant `scroll down` from accidentally triggering Ctrl+Wheel browser zoom.
+        """
+        if sys.platform != "win32":
+            return
+        user32 = ctypes.windll.user32
+        mod_vks = (0x11, 0x12, 0x10)  # VK_CONTROL, VK_MENU, VK_SHIFT
+        deadline = time.monotonic() + max_wait_s
+        while time.monotonic() < deadline:
+            if not any(user32.GetAsyncKeyState(vk) & 0x8000 for vk in mod_vks):
+                return
+            time.sleep(0.015)
+
     def move_cursor(self, x: int, y: int) -> None:
         """Move the cursor to exact physical virtual-desktop coordinates."""
         if sys.platform != "win32":
@@ -289,6 +304,7 @@ class Win32InputDriver:
         """Move to (x, y) and perform a crisp single mouse click."""
         if sys.platform != "win32":
             return
+        self._wait_for_modifiers_released(max_wait_s=0.12)
         btn = button.lower()
         down_flag, up_flag = {
             "left": (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
@@ -454,6 +470,7 @@ class Win32InputDriver:
         """Scroll accurately by `amount` wheel notches in the requested direction."""
         if sys.platform != "win32":
             return
+        self._wait_for_modifiers_released(max_wait_s=0.22)
         notches = max(1, min(30, int(amount)))
         d = direction.lower()
         if d == "up":

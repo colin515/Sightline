@@ -25,6 +25,19 @@ def ensure_dpi_aware() -> str:
 
     user32 = ctypes.windll.user32
     try:
+        get_ctx = user32.GetThreadDpiAwarenessContext
+        get_ctx.restype = ctypes.c_void_p
+        eq_ctx = user32.AreDpiAwarenessContextsEqual
+        eq_ctx.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        eq_ctx.restype = wintypes.BOOL
+        cur = get_ctx()
+        if eq_ctx(cur, ctypes.c_void_p(-4)):
+            _DPI_INITIALIZED = True
+            return "per_monitor_v2"
+    except (AttributeError, OSError):
+        pass
+
+    try:
         fn = user32.SetProcessDpiAwarenessContext
         fn.argtypes = [ctypes.c_void_p]
         fn.restype = wintypes.BOOL
