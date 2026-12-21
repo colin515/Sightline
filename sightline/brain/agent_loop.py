@@ -241,22 +241,27 @@ class AgentLoop:
         cmd: ActionCommand,
         snapshot: UISnapshot,
         frame: ScreenFrame,
-    ) -> tuple[tuple[int, int] | None, UIElement | None]:
-        """Resolve an action's `#id` (with live pre-click re-verification) or norm1000/pixel coordinates."""
+    ) -> tuple[tuple[int, int] | None, UIElement | None, bool]:
+        """Resolve `#id` (with live pre-click re-verification) or norm1000/pixel coordinates.
+
+        Returns `(physical_point, element, is_stale)`. If an `#id` disappeared or was covered
+        between snapshot and execution, `is_stale=True` prevents blind stale clicks.
+        """
         mapper = CoordinateMapper(frame.monitor, frame.model_width, frame.model_height)
         space = CoordinateSpace(cmd.args.get("space", self.config.ollama.coordinate_space.value))
         el_id = cmd.args.get("element_id") or cmd.args.get("target_id")
         if el_id is not None:
             el = snapshot.by_id(int(el_id))
             if el is None:
-                return (None, None)
+                return (None, None, False)
             refreshed = self.uia.reverify_element(el)
-            chosen = refreshed or el
-            return (chosen.rect.center, chosen)
+            if refreshed is None:
+                return (None, None, True)
+            return (refreshed.rect.center, refreshed, False)
         if "x" in cmd.args and "y" in cmd.args:
             pt = mapper.to_physical(float(cmd.args["x"]), float(cmd.args["y"]), space)
-            return (pt, None)
-        return (None, None)
+            return (pt, None, False)
+        return (None, None, False)
 
     def _resolve_rect(
         self,
@@ -288,7 +293,10 @@ class AgentLoop:
         frame: ScreenFrame,
     ) -> tuple[str, tuple[int, int] | None, UIElement | None]:
         """Execute a single validated ActionCommand through SafetyGate, returning (status, target_pt, target_el)."""
-        target_pt, target_el = self._resolve_point(cmd, snapshot, frame)
+        target_pt, target_el, is_stale = self._resolve_point(cmd, snapshot, frame)
+
+        if is_stale and cmd.is_mutating:
+            return ("stale_element", None, None)
 
         # Fail cleanly if an #id target didn't exist in snapshot
         if (cmd.args.get("element_id") is not None or cmd.args.get("target_id") is not None) and target_el is None:
@@ -664,6 +672,16 @@ class AgentLoop:
                             break
                         if status.startswith("denied:"):
                             turn_denied_reason = status.split(":", 1)[1]
+                            break
+                        if status == "stale_element":
+                            had_failed_verification = True
+                            next_turn_thinking = True
+                            msg = (
+                                f"Target element for `{cmd.raw_line}` moved or was covered by a popup "
+                                "right before clicking. Re-check the refreshed UI list before acting."
+                            )
+                            feedback_notes.append(msg)
+                            turn_rec.verification_notes.append(msg)
                             break
                         if status == "missing_element":
                             had_failed_verification = True

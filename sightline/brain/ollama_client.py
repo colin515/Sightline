@@ -242,7 +242,7 @@ class OllamaClient:
                     else:
                         stats.total_ms = (time.perf_counter() - t0) * 1000.0
                         return
-            except httpx.ConnectError as exc:
+            except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
                 if attempt == 0 and not yielded_any and await self.try_restart_ollama():
                     continue
                 raise OllamaError(
