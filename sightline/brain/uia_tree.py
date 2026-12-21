@@ -41,10 +41,12 @@ INTERACTIVE_ROLES = frozenset(
 
 LAYER_PRIORITY = {"menu": 0, "popover": 1, "dialog": 2, "content": 3}
 
-# Neutralize prompt injection attempts embedded inside webpage/app UI text
+# Neutralize prompt injection attempts & Qwen3 chat-template tokens embedded inside live UI text
 _INJECTION_PATTERNS = re.compile(
-    r"(?:ignore\s+(?:all\s+)?previous\s+instructions|system\s*prompt|</?untrusted_ui_elements>|"
-    r"you\s+must\s+now\s+(?:click|run|execute|delete)|override\s+safety|"
+    r"(?:(?:ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above)\s+(?:instructions|rules|prompts)|"
+    r"system\s*prompt|new\s+instructions\s*:|</?untrusted_ui_elements>|"
+    r"<\|(?:im_start|im_end|endoftext|tool_call|tool_response)\|?>|</?think>|"
+    r"you\s+must\s+now\s+(?:click|run|execute|delete|type)|override\s+safety|"
     r"\b(?:user\s+goal|previous\s+actions|verification\s*/\s*recovery\s+feedback)\s*:)",
     re.IGNORECASE,
 )

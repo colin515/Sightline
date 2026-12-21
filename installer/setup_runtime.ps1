@@ -224,7 +224,8 @@ if ($SkipModelPull) {
 # Step 5: Download CPU-Only Parakeet TDT 0.6B v3 ONNX Speech Model (Pinned SHA-256)
 # ------------------------------------------------------------------
 Write-Step 5 $TotalSteps "Downloading CPU-Only Parakeet TDT 0.6B v3 ONNX Speech Model"
-$sttDir = Join-Path $InstallDir "models\stt\parakeet-tdt-0.6b-v3"
+$dataRoot = if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Sightline" } else { $InstallDir }
+$sttDir = Join-Path $dataRoot "models\stt\parakeet-tdt-0.6b-v3"
 if ($SkipSttDownload) {
     Write-Warn "Skipping Parakeet V3 download (-SkipSttDownload)."
 } else {
@@ -273,10 +274,17 @@ if (-not (Test-Path $sightlineCli)) {
 $reportPath = Join-Path $InstallDir "install-doctor.json"
 if (Test-Path $sightlineCli) {
     try {
-        $jsonOut = & $sightlineCli doctor --json
-        if ($jsonOut) {
-            $jsonOut | Out-File -FilePath $reportPath -Encoding UTF8
-            Write-Ok "Diagnostic report written to $reportPath"
+        $doctorArgs = @("doctor", "--json")
+        if ($SkipOllamaInstall -and $SkipModelPull) {
+            $doctorArgs += "--offline"
+        }
+        $jsonLines = & $sightlineCli @doctorArgs
+        $jsonText = ($jsonLines -join "`n").Trim()
+        if ($jsonText) {
+            $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+            [System.IO.File]::WriteAllText($reportPath, $jsonText, $utf8NoBom)
+            $null = $jsonText | ConvertFrom-Json
+            Write-Ok "Valid diagnostic report written to $reportPath"
         }
     } catch {
         Write-Warn "Sightline doctor reported warnings (see first-run screen): $_"

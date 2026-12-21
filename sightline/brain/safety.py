@@ -100,14 +100,55 @@ _SAFE_BACKOUT_RE = re.compile(
 )
 
 
-def normalize_shell_text(raw: str) -> str:
-    """De-obfuscate cmd.exe carets, PowerShell backticks, empty quotes, %var% splits, and invisible Unicode."""
-    # 1. Strip invisible Unicode format characters (Cf) and normalize compatibility forms
+# Confusable Cyrillic/Greek homoglyphs folded to Latin for security pattern matching
+_CONFUSABLE_MAP = str.maketrans(
+    {
+        "\u0430": "a",  # Cyrillic а
+        "\u0410": "A",  # Cyrillic А
+        "\u0435": "e",  # Cyrillic е
+        "\u0415": "E",  # Cyrillic Е
+        "\u043e": "o",  # Cyrillic о
+        "\u041e": "O",  # Cyrillic О
+        "\u0440": "p",  # Cyrillic р
+        "\u0420": "P",  # Cyrillic Р
+        "\u0441": "c",  # Cyrillic с
+        "\u0421": "C",  # Cyrillic С
+        "\u0445": "x",  # Cyrillic х
+        "\u0425": "X",  # Cyrillic Х
+        "\u0443": "y",  # Cyrillic у
+        "\u0423": "Y",  # Cyrillic У
+        "\u0456": "i",  # Cyrillic і
+        "\u0406": "I",  # Cyrillic І
+        "\u043c": "m",  # Cyrillic м
+        "\u041c": "M",  # Cyrillic М
+        "\u043d": "h",  # Cyrillic н
+        "\u041d": "H",  # Cyrillic Н
+        "\u0442": "t",  # Cyrillic т
+        "\u0422": "T",  # Cyrillic Т
+        "\u043a": "k",  # Cyrillic к
+        "\u041a": "K",  # Cyrillic К
+        "\u03b1": "a",  # Greek α
+        "\u03bf": "o",  # Greek ο
+        "\u03c1": "p",  # Greek ρ
+        "\u03b5": "e",  # Greek ε
+    }
+)
+
+
+def fold_confusables(raw: str) -> str:
+    """Normalize NFKC, strip invisible Cf characters, and fold common Cyrillic/Greek lookalikes."""
     cleaned = "".join(
         ch
         for ch in unicodedata.normalize("NFKC", raw)
         if unicodedata.category(ch) != "Cf"
     )
+    return cleaned.translate(_CONFUSABLE_MAP)
+
+
+def normalize_shell_text(raw: str) -> str:
+    """De-obfuscate cmd.exe carets, PowerShell backticks, empty quotes, %var% splits, homoglyphs, and invisible Unicode."""
+    # 1. Strip invisible Unicode format characters (Cf), normalize NFKC, and fold homoglyphs
+    cleaned = fold_confusables(raw)
     variants: list[str] = [cleaned]
 
     # 2. Strip cmd.exe caret escapes (`d^e^l`) and PowerShell backtick escapes (``r`m``)
@@ -356,10 +397,10 @@ class SafetyGate:
         if command.verb in ("click", "double_click"):
             if target_element is not None:
                 name_clean = target_element.name.strip()
-                if not _SAFE_BACKOUT_RE.match(name_clean):
-                    if _CONFIRM_UI_RE.search(name_clean) or _CONFIRM_UI_RE.search(
-                        target_element.automation_id
-                    ):
+                name_folded = fold_confusables(name_clean)
+                auto_id_folded = fold_confusables(target_element.automation_id)
+                if not _SAFE_BACKOUT_RE.match(name_folded):
+                    if _CONFIRM_UI_RE.search(name_folded) or _CONFIRM_UI_RE.search(auto_id_folded):
                         return SafetyVerdict(
                             risk=RiskLevel.CONFIRM,
                             reason=f'Confirm irreversible/sensitive action on "{name_clean}"',
@@ -367,15 +408,18 @@ class SafetyGate:
                             matched_rule="destructive_ui_target",
                             preview_label=f'{command.verb} "{name_clean}"',
                         )
-                    # Check if inside a scary dialog ("Delete ...?") clicking OK/Yes/Confirm
-                    if target_element.layer == "dialog" and name_clean.lower() in (
+                    # Check if inside a scary dialog ("Delete ...?") clicking OK/Yes/Confirm/Ja/Weiter
+                    if target_element.layer == "dialog" and name_folded.lower() in (
                         "ok",
                         "yes",
                         "confirm",
                         "continue",
                         "proceed",
+                        "ja",
+                        "bestätigen",
+                        "weiter",
                     ):
-                        dialog_context = f"{fg_title} {target_element.window_title}"
+                        dialog_context = fold_confusables(f"{fg_title} {target_element.window_title}")
                         if _CONFIRM_UI_RE.search(dialog_context):
                             return SafetyVerdict(
                                 risk=RiskLevel.CONFIRM,

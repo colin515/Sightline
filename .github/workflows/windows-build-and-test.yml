@@ -105,19 +105,66 @@ jobs:
           if (-not (Test-Path $iscc)) { throw "ISCC.exe not found after install" }
           "ISCC_PATH=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append
 
-      - name: Compile single Windows installer (SightlineSetup.exe)
+      - name: Compile single Windows installer (SightlineSetup.exe) & SHA256SUMS.txt
         shell: pwsh
         run: |
           & "$env:ISCC_PATH" "installer\SightlineSetup.iss"
           if ($LASTEXITCODE -ne 0) { throw "ISCC compilation failed" }
           $setup = Get-Item "installer\output\SightlineSetup.exe"
           $hash = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash
+          "$hash  SightlineSetup.exe" | Out-File -FilePath "installer\output\SHA256SUMS.txt" -Encoding ascii -NoNewline
           Write-Host "Built $($setup.Name): $([math]::Round($setup.Length / 1MB, 2)) MB | SHA256: $hash"
 
-      - name: Upload SightlineSetup.exe Artifact
+      - name: End-to-End Silent Install & Uninstall Smoke Test of SightlineSetup.exe
+        shell: pwsh
+        run: |
+          $testDir = Join-Path $env:TEMP "SightlineInstallE2E"
+          if (Test-Path $testDir) { Remove-Item -Recurse -Force $testDir }
+
+          Write-Host "Running silent install of SightlineSetup.exe into $testDir..."
+          $installProc = Start-Process -FilePath "installer\output\SightlineSetup.exe" `
+            -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$testDir", "/TASKS=" `
+            -Wait -PassThru
+          if ($installProc.ExitCode -ne 0) {
+            throw "SightlineSetup.exe silent install failed with exit code $($installProc.ExitCode)"
+          }
+
+          foreach ($rel in @("Sightline.exe", "SightlineCLI.exe", "installer\setup_runtime.ps1", "assets\sightline.ico", "unins000.exe")) {
+            $full = Join-Path $testDir $rel
+            if (-not (Test-Path $full)) { throw "Expected installed file missing: $full" }
+          }
+
+          Write-Host "Running installed SightlineCLI.exe diagnostics & simulation..."
+          $installedCli = Join-Path $testDir "SightlineCLI.exe"
+          & $installedCli --version
+          if ($LASTEXITCODE -ne 0) { throw "Installed SightlineCLI.exe --version failed" }
+          $installedDoc = (& $installedCli doctor --offline --json) -join "`n"
+          if ($LASTEXITCODE -ne 0) { throw "Installed SightlineCLI.exe doctor --offline failed" }
+          $parsed = $installedDoc | ConvertFrom-Json
+          if (-not $parsed.checks) { throw "Installed doctor JSON missing checks array" }
+          & $installedCli simulate --headless
+          if ($LASTEXITCODE -ne 0) { throw "Installed SightlineCLI.exe simulate failed" }
+
+          Write-Host "Running silent uninstall..."
+          $uninst = Join-Path $testDir "unins000.exe"
+          $uninstProc = Start-Process -FilePath $uninst `
+            -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" `
+            -Wait -PassThru
+          if ($uninstProc.ExitCode -ne 0) {
+            throw "Silent uninstaller failed with exit code $($uninstProc.ExitCode)"
+          }
+          Start-Sleep -Seconds 2
+          if (Test-Path (Join-Path $testDir "Sightline.exe")) {
+            throw "Sightline.exe still present after silent uninstall!"
+          }
+          Write-Host "E2E SightlineSetup.exe install -> verify -> uninstall PASSED!"
+
+      - name: Upload SightlineSetup.exe & SHA256SUMS.txt Artifact
         uses: actions/upload-artifact@v4
         with:
           name: SightlineSetup-Windows-x64
-          path: installer/output/SightlineSetup.exe
+          path: |
+            installer/output/SightlineSetup.exe
+            installer/output/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30

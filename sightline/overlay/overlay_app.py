@@ -42,7 +42,7 @@ class OverlayItem:
     """Single rendered annotation primitive with smooth fade-in / fade-out lifecycle."""
 
     item_id: str
-    kind: str  # box | arrow | highlight | callout
+    kind: str  # box | arrow | highlight | callout | ripple
     created_at: float
     duration_ms: int = 6000
     color: str = "#38BDF8"
@@ -54,6 +54,7 @@ class OverlayItem:
     y2: int = 0
     target_rect: Rect | None = None
     placed_card_rect: Rect | None = None
+    dashed: bool = False
 
     def opacity(self, now: float) -> float:
         age_ms = (now - self.created_at) * 1000.0
@@ -244,19 +245,23 @@ class SightlineOverlayWindow(QWidget):
         if mtype == "overlay.draw":
             item_id = str(data.get("id", f"item-{len(self._items) + 1}"))
             kind = str(data.get("kind", "box"))
+            text = str(data.get("text", ""))
+            is_dashed = bool(data.get("dashed", False)) or text.upper().startswith("[DRY-RUN]")
+            default_dur = 650 if kind == "ripple" else 6000
             item = OverlayItem(
                 item_id=item_id,
                 kind=kind,
                 created_at=ts,
-                duration_ms=int(data.get("duration_ms", 6000)),
+                duration_ms=int(data.get("duration_ms", default_dur)),
                 color=str(data.get("color", "#38BDF8")),
-                text=str(data.get("text", "")),
+                text=text,
                 rect=Rect.from_dict(data["rect"]) if data.get("rect") else None,
                 x1=int(data.get("x1", data.get("x", 0))),
                 y1=int(data.get("y1", data.get("y", 0))),
                 x2=int(data.get("x2", 0)),
                 y2=int(data.get("y2", 0)),
                 target_rect=Rect.from_dict(data["target_rect"]) if data.get("target_rect") else None,
+                dashed=is_dashed,
             )
             self._items[item_id] = item
             self._recompute_callout_layout()
@@ -411,7 +416,7 @@ class SightlineOverlayWindow(QWidget):
                 dim_path = full_path.subtracted(cutout)
                 painter.fillPath(dim_path, QColor(8, 12, 22, int(135 * max_op)))
 
-        # 2. Boxes, highlights, arrows, callouts
+        # 2. Boxes, highlights, arrows, callouts, and click ripples
         for item in self._items.values():
             op = item.opacity(ts)
             if op <= 0.0:
@@ -424,6 +429,8 @@ class SightlineOverlayWindow(QWidget):
                 self._paint_arrow(painter, item, local_bounds)
             elif item.kind == "callout":
                 self._paint_callout(painter, item)
+            elif item.kind == "ripple":
+                self._paint_ripple(painter, item, ts)
             painter.restore()
 
         # 3. Floating status pill (top-center)
@@ -433,24 +440,49 @@ class SightlineOverlayWindow(QWidget):
         if self._confirm_modal is not None:
             self._paint_confirm_modal(painter, local_bounds, self._confirm_modal)
 
+    def _paint_ripple(self, painter: QPainter, item: OverlayItem, now: float) -> None:
+        """Render a smooth cubic-out expanding target click ripple."""
+        lx = float(self._to_local_x(item.x1))
+        ly = float(self._to_local_y(item.y1))
+        dur_ms = max(200.0, float(item.duration_ms))
+        progress = max(0.0, min(1.0, ((now - item.created_at) * 1000.0) / dur_ms))
+        eased = 1.0 - (1.0 - progress) ** 3
+        radius = 6.0 + 30.0 * eased
+        fade = max(0.0, 1.0 - progress)
+
+        base = QColor(item.color)
+        outer = QColor(base)
+        outer.setAlpha(int(220 * fade))
+        painter.setPen(QPen(outer, 2.5))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(QPointF(lx, ly), radius, radius)
+
+        inner = QColor(base)
+        inner.setAlpha(int(120 * fade))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(inner)
+        painter.drawEllipse(QPointF(lx, ly), max(3.0, radius * 0.25), max(3.0, radius * 0.25))
+
     def _paint_box(self, painter: QPainter, item: OverlayItem, bounds: Rect) -> None:
         assert item.rect is not None
         lr = self._to_local_rect(item.rect)
         base_color = QColor(item.color)
 
-        # Outer soft glow (3 concentric strokes)
-        for width_px, alpha in ((10, 35), (6, 75), (2.5, 240)):
+        # Outer soft glow (3 concentric strokes; Dry-Run preview uses crisp dashed inner stroke)
+        for idx, (width_px, alpha) in enumerate(((10, 35), (6, 75), (2.5, 240))):
             c = QColor(base_color)
             c.setAlpha(alpha)
             pen = QPen(c, width_px)
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            if item.dashed and idx == 2:
+                pen.setStyle(Qt.PenStyle.DashLine)
             painter.setPen(pen)
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRoundedRect(QRectF(lr.x, lr.y, lr.width, lr.height), 8.0, 8.0)
 
         # Subtle tinted interior fill
         fill = QColor(base_color)
-        fill.setAlpha(28)
+        fill.setAlpha(20 if item.dashed else 28)
         painter.fillRect(QRectF(lr.x + 1, lr.y + 1, max(1, lr.width - 2), max(1, lr.height - 2)), fill)
 
         # Label pill clamped within bounds
@@ -464,11 +496,11 @@ class SightlineOverlayWindow(QWidget):
                 tw = fm.horizontalAdvance(item.text) + 18
                 th = fm.height() + 8
                 badge = clamp_rect_to_bounds(Rect(lr.x, lr.y - th - 6, tw, th), bounds, margin=8)
-                bg = QColor(15, 23, 42, 230)
+                bg = QColor(36, 26, 12, 235) if item.dashed else QColor(15, 23, 42, 230)
                 painter.setPen(QPen(base_color, 1.5))
                 painter.setBrush(bg)
                 painter.drawRoundedRect(QRectF(badge.x, badge.y, badge.width, badge.height), 6.0, 6.0)
-                painter.setPen(QColor("#F8FAFC"))
+                painter.setPen(QColor("#FEF3C7") if item.dashed else QColor("#F8FAFC"))
                 painter.drawText(
                     QRect(badge.x + 9, badge.y, badge.width - 18, badge.height),
                     Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,

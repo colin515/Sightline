@@ -43,3 +43,8 @@ This file records autonomous architectural and engineering decisions made during
 - **Date:** 2026-12-21
 - **Decision:** Explicitly declare 64-bit `c_void_p`/`c_size_t`/`HWND` ctypes signatures on all Win32 clipboard (`GlobalAlloc`/`GlobalLock`/`GetClipboardData`/`SetClipboardData`) and window focus APIs, guard `double_click`/`type_text` against held PTT modifiers, detect UIPI partial `SendInput` returns, filter `SIGHTLINE_INPUT_TAG` events in `GlobalHotkeyListener` via `win32_event_filter`, and automatically fall back from Parakeet ONNX to `faster-whisper` CPU on runtime inference errors.
 - **Rationale:** Without explicit 64-bit `restype`, ctypes truncates x64 HGLOBAL pointers to 32-bit `c_int` during long clipboard pastes (`>=80` chars). Filtering Sightline's own tagged synthetic `SendInput` events guarantees automated `Esc` or `Ctrl+Space` actions never self-trigger the kill switch or push-to-talk.
+
+## DEC-009: Qwen3 Token/Homoglyph Defense & Real Silent Installer E2E CI
+- **Date:** 2026-12-21
+- **Decision:** Neutralize Qwen3 chat-template control tokens (`<|im_start|>`, `<|im_end|>`, `<|endoftext|>`, `<think>`) in UIA text sanitization, fold Cyrillic/Greek homoglyphs inside `SafetyGate` shell and UI-button rules, store Parakeet V3 strictly under `%LOCALAPPDATA%\Sightline\models\stt` regardless of custom install dir, and execute a real silent install → installed CLI verification → silent uninstall E2E smoke test of `SightlineSetup.exe` on every `windows-latest` CI run.
+- **Rationale:** Defends against webpage-embedded Qwen3 template smuggling and homoglyph button spoofing (`Dеlеtе Account`), and proves the actual shipped `SightlineSetup.exe` installs, runs, and uninstalls cleanly on real Windows.

@@ -63,7 +63,7 @@ begin
   if CurUninstallStep = usPostUninstall then
   begin
     ModelsDir := ExpandConstant('{localappdata}\Sightline\models');
-    if DirExists(ModelsDir) then
+    if (not UninstallSilent) and DirExists(ModelsDir) then
     begin
       if MsgBox('Do you also want to remove Sightline''s downloaded local speech models (~670 MB)?' + #13#10 +
                 '(Ollama and qwen3.5:9b will be left untouched unless you uninstall Ollama separately.)',
