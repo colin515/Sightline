@@ -1,0 +1,310 @@
+"""System tray application, Settings/VRAM monitor, First-Run Onboarding, and Guide Mode demo."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+from pathlib import Path
+
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMenu,
+    QPushButton,
+    QSystemTrayIcon,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
+
+from sightline import __app_name__, __version__
+from sightline.config import SightlineConfig
+from sightline.models import OperationMode, OverlayState, Rect
+from sightline.overlay.overlay_app import SightlineOverlayWindow
+from sightline.ui.doctor import format_doctor_report, run_doctor
+
+
+def build_sightline_icon(size: int = 64) -> QIcon:
+    """Render Sightline's crisp vector crosshair-lens icon programmatically (no external asset needed)."""
+    pm = QPixmap(size, size)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+    # Dark slate rounded square backdrop
+    p.setPen(QPen(QColor("#38BDF8"), max(2.0, size * 0.05)))
+    p.setBrush(QColor("#0F172A"))
+    margin = size * 0.08
+    p.drawRoundedRect(
+        QRectF(margin, margin, size - 2 * margin, size - 2 * margin), size * 0.22, size * 0.22
+    )
+
+    # Sightline reticle ring + crosshair ticks
+    cx, cy = size / 2.0, size / 2.0
+    r = size * 0.24
+    p.setPen(QPen(QColor("#38BDF8"), max(2.0, size * 0.06)))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawEllipse(QPointF(cx, cy), r, r)
+
+    # Center glowing dot
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor("#22C55E"))
+    p.drawEllipse(QPointF(cx, cy), size * 0.075, size * 0.075)
+    p.end()
+    return QIcon(pm)
+
+
+def export_icon_png(target: Path, size: int = 256) -> Path:
+    """Export the programmatic Sightline icon as PNG (used for Windows installer/ICO packaging)."""
+    icon = build_sightline_icon(size=size)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    icon.pixmap(size, size).save(str(target), "PNG")
+    return target
+
+
+class OnboardingDoctorDialog(QDialog):
+    """First-run onboarding, live diagnostics ('Doctor'), and interactive 'Test Guide Mode' window."""
+
+    def __init__(
+        self,
+        config: SightlineConfig,
+        on_test_guide: Callable[[], None] | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.config = config
+        self._on_test_guide = on_test_guide
+
+        self.setWindowTitle(f"{__app_name__} v{__version__} — Setup & Diagnostics")
+        self.setMinimumSize(640, 460)
+        self.setWindowIcon(build_sightline_icon())
+
+        layout = QVBoxLayout(self)
+
+        header = QLabel(
+            f"<b>{__app_name__}</b> — 100% Local Windows AI Assistant (Ollama <code>{config.ollama.model}</code>)"
+        )
+        header.setWordWrap(True)
+        layout.addWidget(header)
+
+        tips = QLabel(
+            f"Push-to-Talk: <b>{config.voice.ptt_hotkey.upper()}</b> &nbsp;|&nbsp; "
+            "Emergency Kill Switch: <b>Double-Esc</b> &nbsp;|&nbsp; Zero Cloud Telemetry"
+        )
+        layout.addWidget(tips)
+
+        self.diag_output = QTextEdit()
+        self.diag_output.setReadOnly(True)
+        self.diag_output.setPlaceholderText("Running local diagnostics…")
+        layout.addWidget(self.diag_output)
+
+        btn_row = QHBoxLayout()
+        self.refresh_btn = QPushButton("Re-run Doctor")
+        self.refresh_btn.clicked.connect(self.refresh_diagnostics)
+        btn_row.addWidget(self.refresh_btn)
+
+        self.demo_btn = QPushButton("Test Guide Mode Overlay")
+        self.demo_btn.clicked.connect(self._run_guide_demo)
+        btn_row.addWidget(self.demo_btn)
+
+        self.close_btn = QPushButton("Start Sightline")
+        self.close_btn.clicked.connect(self._finish_onboarding)
+        btn_row.addWidget(self.close_btn)
+        layout.addLayout(btn_row)
+
+        QTimer.singleShot(50, self.refresh_diagnostics)
+
+    def refresh_diagnostics(self) -> None:
+        self.diag_output.setPlainText("Checking GPU, VRAM env vars, Ollama, Parakeet STT, and DPI…")
+        try:
+            report = asyncio.run(run_doctor(self.config, offline=False))
+            self.diag_output.setPlainText(format_doctor_report(report))
+        except Exception as exc:
+            self.diag_output.setPlainText(f"Diagnostic error: {exc}")
+
+    def _run_guide_demo(self) -> None:
+        if self._on_test_guide is not None:
+            self._on_test_guide()
+
+    def _finish_onboarding(self) -> None:
+        self.config.onboarding_completed = True
+        self.config.save()
+        self.accept()
+
+
+class SettingsDialog(QDialog):
+    """Settings & Hotkey configuration window."""
+
+    def __init__(self, config: SightlineConfig, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.config = config
+        self.setWindowTitle(f"{__app_name__} Settings")
+        self.setMinimumWidth(440)
+        self.setWindowIcon(build_sightline_icon())
+
+        form = QFormLayout(self)
+        self.mode_box = QComboBox()
+        for m in OperationMode:
+            self.mode_box.addItem(m.value, m)
+        self.mode_box.setCurrentText(config.safety.default_mode.value)
+        form.addRow("Default Mode:", self.mode_box)
+
+        self.model_edit = QLineEdit(config.ollama.model)
+        form.addRow("Ollama Model:", self.model_edit)
+
+        self.url_edit = QLineEdit(config.ollama.base_url)
+        form.addRow("Ollama URL:", self.url_edit)
+
+        self.hotkey_edit = QLineEdit(config.voice.ptt_hotkey)
+        form.addRow("Push-to-Talk Hotkey:", self.hotkey_edit)
+
+        btn_row = QHBoxLayout()
+        save_btn = QPushButton("Save")
+        save_btn.clicked.connect(self._save)
+        cancel_btn = QPushButton("Cancel")
+        cancel_btn.clicked.connect(self.reject)
+        btn_row.addWidget(save_btn)
+        btn_row.addWidget(cancel_btn)
+        form.addRow(btn_row)
+
+    def _save(self) -> None:
+        self.config.safety.default_mode = OperationMode(self.mode_box.currentText())
+        self.config.ollama.model = self.model_edit.text().strip() or "qwen3.5:9b"
+        self.config.ollama.base_url = self.url_edit.text().strip() or "http://127.0.0.1:11434"
+        self.config.voice.ptt_hotkey = self.hotkey_edit.text().strip() or "ctrl+space"
+        self.config.save()
+        self.accept()
+
+
+class SightlineTrayApp:
+    """Coordinates System Tray menu, Overlay window, Settings, and First-Run Onboarding."""
+
+    def __init__(
+        self,
+        config: SightlineConfig,
+        overlay: SightlineOverlayWindow,
+        on_mode_change: Callable[[OperationMode], None] | None = None,
+        on_quit: Callable[[], None] | None = None,
+    ) -> None:
+        self.config = config
+        self.overlay = overlay
+        self._on_mode_change = on_mode_change
+        self._on_quit = on_quit
+        self._current_mode = config.safety.default_mode
+
+        self.tray = QSystemTrayIcon(build_sightline_icon())
+        self.tray.setToolTip(f"{__app_name__} v{__version__} ({self._current_mode.value})")
+
+        menu = QMenu()
+        mode_menu = menu.addMenu("Mode")
+        self._mode_actions: dict[OperationMode, QAction] = {}
+        for mode in OperationMode:
+            act = QAction(mode.value.replace("_", " ").title(), menu)
+            act.setCheckable(True)
+            act.setChecked(mode == self._current_mode)
+            act.triggered.connect(lambda _checked=False, m=mode: self.set_mode(m))
+            mode_menu.addAction(act)
+            self._mode_actions[mode] = act
+
+        menu.addSeparator()
+        demo_act = QAction("Test Guide Mode Overlay", menu)
+        demo_act.triggered.connect(self.trigger_guide_demo)
+        menu.addAction(demo_act)
+
+        doctor_act = QAction("Diagnostics / Doctor…", menu)
+        doctor_act.triggered.connect(self.show_onboarding)
+        menu.addAction(doctor_act)
+
+        settings_act = QAction("Settings…", menu)
+        settings_act.triggered.connect(self.show_settings)
+        menu.addAction(settings_act)
+
+        menu.addSeparator()
+        clear_act = QAction("Clear Overlays", menu)
+        clear_act.triggered.connect(lambda: self.overlay.apply_ipc_message({"type": "overlay.clear", "data": {}}))
+        menu.addAction(clear_act)
+
+        quit_act = QAction("Quit Sightline", menu)
+        quit_act.triggered.connect(self._quit)
+        menu.addAction(quit_act)
+
+        self.tray.setContextMenu(menu)
+        self.tray.show()
+
+    def set_mode(self, mode: OperationMode) -> None:
+        self._current_mode = mode
+        for m, act in self._mode_actions.items():
+            act.setChecked(m == mode)
+        self.tray.setToolTip(f"{__app_name__} v{__version__} ({mode.value})")
+        self.overlay.apply_ipc_message(
+            {
+                "type": "overlay.status",
+                "data": {"state": OverlayState.IDLE.value, "mode": mode.value, "text": "Ready"},
+            }
+        )
+        if self._on_mode_change is not None:
+            self._on_mode_change(mode)
+
+    def trigger_guide_demo(self) -> None:
+        """Draw a crisp interactive Guide Mode showcase directly on the overlay."""
+        g = self.overlay.geometry()
+        cx, cy = g.x() + g.width() // 2, g.y() + g.height() // 2
+        box = Rect(cx - 180, cy - 70, 360, 140)
+        self.overlay.apply_ipc_message(
+            {
+                "type": "overlay.status",
+                "data": {"state": OverlayState.GUIDE.value, "mode": "guide", "text": "Guide Mode Demo"},
+            }
+        )
+        self.overlay.apply_ipc_message(
+            {
+                "type": "overlay.draw",
+                "data": {
+                    "id": "demo-box",
+                    "kind": "box",
+                    "rect": box.to_dict(),
+                    "text": "1. Sightline Guide Highlight",
+                    "color": "#22C55E",
+                    "duration_ms": 5500,
+                },
+            }
+        )
+        self.overlay.apply_ipc_message(
+            {
+                "type": "overlay.draw",
+                "data": {
+                    "id": "demo-callout",
+                    "kind": "callout",
+                    "x": box.right,
+                    "y": box.center_y,
+                    "target_rect": box.to_dict(),
+                    "text": "Click-through anti-aliased overlay — zero focus stolen! Press Double-Esc anytime to stop.",
+                    "color": "#38BDF8",
+                    "duration_ms": 5500,
+                },
+            }
+        )
+
+    def show_onboarding(self) -> None:
+        dlg = OnboardingDoctorDialog(self.config, on_test_guide=self.trigger_guide_demo)
+        dlg.exec()
+
+    def show_settings(self) -> None:
+        dlg = SettingsDialog(self.config)
+        if dlg.exec():
+            self.set_mode(self.config.safety.default_mode)
+
+    def _quit(self) -> None:
+        self.tray.hide()
+        if self._on_quit is not None:
+            self._on_quit()
+        app = QApplication.instance()
+        if app is not None:
+            app.quit()

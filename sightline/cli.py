@@ -1,0 +1,167 @@
+"""Sightline CLI entrypoint (`sightline`, `sightline doctor`, `sightline run`, `sightline simulate`)."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import sys
+
+from sightline import __app_name__, __version__
+from sightline.brain.agent_loop import AgentLoop, NullOverlayBridge
+from sightline.brain.capture import MssScreenCapturer
+from sightline.brain.ollama_client import OllamaClient
+from sightline.brain.uia_tree import WindowsUIAProvider
+from sightline.config import SightlineConfig
+from sightline.models import OperationMode
+from sightline.simulator import run_builtin_simulation
+from sightline.ui.doctor import format_doctor_report, run_doctor_sync
+from sightline.win32.dpi import ensure_dpi_aware, get_virtual_screen_rect
+from sightline.win32.input_driver import Win32InputDriver
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="sightline",
+        description="Sightline — 100% local, Windows-native desktop AI assistant powered by Ollama (qwen3.5:9b).",
+    )
+    parser.add_argument("--version", action="version", version=f"{__app_name__} {__version__}")
+    sub = parser.add_subparsers(dest="command")
+
+    # sightline doctor
+    doc_p = sub.add_parser("doctor", help="Check GPU/VRAM, Ollama, qwen3.5:9b, Parakeet STT, mic, and DPI.")
+    doc_p.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output.")
+    doc_p.add_argument("--offline", action="store_true", help="Skip live Ollama/microphone probes.")
+
+    # sightline run
+    run_p = sub.add_parser("run", help="Run a single command through Sightline.")
+    run_p.add_argument(
+        "--mode",
+        choices=["guide", "dry-run", "dry_run", "background", "drive"],
+        default="guide",
+        help="Execution safety mode (default: guide).",
+    )
+    run_p.add_argument("--text", required=True, help="Natural language command or goal.")
+    run_p.add_argument("--yes", action="store_true", help="Auto-approve confirmation prompts (CLI only).")
+
+    # sightline simulate
+    sim_p = sub.add_parser("simulate", help="Run built-in end-to-end agent & safety simulations.")
+    sim_p.add_argument("--headless", action="store_true", help="Run strictly headless without GUI.")
+    sim_p.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output.")
+
+    return parser
+
+
+def _launch_desktop_app(config: SightlineConfig) -> int:
+    ensure_dpi_aware()
+    from PySide6.QtWidgets import QApplication
+
+    from sightline.overlay.overlay_app import SightlineOverlayWindow
+    from sightline.ui.tray import SightlineTrayApp
+    from sightline.win32.hotkeys import GlobalHotkeyListener
+
+    app = QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
+
+    vrect = get_virtual_screen_rect()
+    overlay = SightlineOverlayWindow(virtual_rect=vrect)
+    overlay.show()
+
+    def _on_kill() -> None:
+        overlay.apply_ipc_message(
+            {
+                "type": "overlay.status",
+                "data": {"state": "stopped", "mode": config.safety.default_mode.value, "text": "STOPPED (Double-Esc)"},
+            }
+        )
+        overlay.apply_ipc_message({"type": "overlay.clear", "data": {}})
+
+    hotkeys = GlobalHotkeyListener(
+        on_double_esc=_on_kill,
+        ptt_hotkey=config.voice.ptt_hotkey,
+        double_esc_window_s=config.safety.double_esc_window_s,
+    )
+    hotkeys.start()
+
+    tray_app = SightlineTrayApp(
+        config=config,
+        overlay=overlay,
+        on_quit=hotkeys.stop,
+    )
+    if not config.onboarding_completed:
+        tray_app.show_onboarding()
+
+    return int(app.exec())
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    config = SightlineConfig.load()
+
+    if args.command == "doctor":
+        report = run_doctor_sync(config=config, offline=bool(args.offline))
+        if args.as_json:
+            print(json.dumps(report.to_dict(), indent=2))
+        else:
+            print(format_doctor_report(report))
+        return 0 if report.ok or args.offline else 1
+
+    if args.command == "simulate":
+        results = run_builtin_simulation()
+        if args.as_json:
+            print(json.dumps(results, indent=2))
+        else:
+            for name, info in results.items():
+                if name == "all_passed":
+                    continue
+                tag = "[PASS]" if info["passed"] else "[FAIL]"
+                print(f"{tag} {name}: {info}")
+        return 0 if results.get("all_passed") else 1
+
+    if args.command == "run":
+        mode_str = str(args.mode).replace("-", "_")
+        mode = OperationMode(mode_str)
+        llm = OllamaClient(config.ollama)
+        capturer = MssScreenCapturer(config.capture)
+        uia = WindowsUIAProvider()
+        driver = Win32InputDriver()
+        overlay = NullOverlayBridge(auto_confirm=bool(args.yes))
+        agent = AgentLoop(
+            config=config,
+            llm=llm,
+            capturer=capturer,
+            uia=uia,
+            driver=driver,
+            overlay=overlay,
+        )
+
+        async def _exec() -> int:
+            try:
+                res = await agent.run(goal=str(args.text), mode=mode)
+                print(
+                    json.dumps(
+                        {
+                            "status": res.status,
+                            "summary": res.summary,
+                            "mode": res.mode.value,
+                            "turns": res.turns,
+                            "instant": res.used_instant_router,
+                            "elapsed_ms": round(res.elapsed_ms, 2),
+                            "actions": res.actions_run,
+                        },
+                        indent=2,
+                    )
+                )
+                return 0 if res.status in ("done", "asked") else 1
+            finally:
+                await llm.aclose()
+
+        return asyncio.run(_exec())
+
+    # Default: launch full desktop Tray + Overlay + Hotkeys app
+    return _launch_desktop_app(config)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
