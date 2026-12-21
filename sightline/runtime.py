@@ -104,8 +104,15 @@ class DesktopRuntime:
     def stop(self) -> None:
         if not self._started:
             return
+        self.kill_switch.trigger("Sightline shutting down")
+        try:
+            cancel_fut = asyncio.run_coroutine_threadsafe(
+                self._cancel_active("Sightline shutting down"), self._loop
+            )
+            cancel_fut.result(timeout=1.5)
+        except Exception:
+            pass
         self._started = False
-        self.trigger_kill("Sightline shutting down")
         if hasattr(self.llm, "aclose"):
             try:
                 fut = asyncio.run_coroutine_threadsafe(self.llm.aclose(), self._loop)  # type: ignore[attr-defined]
@@ -129,6 +136,10 @@ class DesktopRuntime:
             task = self._active_task
         if task is not None and not task.done():
             task.cancel()
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):
+                pass
         await self.overlay.clear_overlays()
         await self.overlay.set_status(OverlayState.STOPPED, self.mode.value, reason[:50])
 
@@ -143,7 +154,12 @@ class DesktopRuntime:
 
     def on_ptt_press(self) -> None:
         """Start push-to-talk recording and speculatively warm up Ollama in VRAM."""
-        self.recorder.start()
+        started = self.recorder.start()
+        if not started and self._started:
+            asyncio.run_coroutine_threadsafe(
+                self.overlay.set_status(OverlayState.ERROR, self.mode.value, "Microphone unavailable"),
+                self._loop,
+            )
 
     def on_ptt_release(self) -> None:
         """Stop recording, transcribe locally on CPU, and dispatch to AgentLoop."""
@@ -183,6 +199,14 @@ class DesktopRuntime:
         )
 
     async def _run_goal_coro(self, goal: str, mode: OperationMode) -> TaskResult:
+        with self._task_lock:
+            prev = self._active_task
+        if prev is not None and not prev.done():
+            prev.cancel()
+            try:
+                await prev
+            except (asyncio.CancelledError, Exception):
+                pass
         task = asyncio.create_task(self.agent.run(goal=goal, mode=mode))
         with self._task_lock:
             self._active_task = task

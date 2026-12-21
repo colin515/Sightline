@@ -38,3 +38,8 @@ This file records autonomous architectural and engineering decisions made during
 - **Date:** 2026-12-21
 - **Decision:** Apply `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` on Windows so screen captures never see Sightline's own overlay. Run deterministic bounding-box collision avoidance on callout/label cards so annotations stay on-screen and never occlude each other or their target UI controls. Reject any overlay text attempting to solicit passwords/PINs/2FA codes.
 - **Rationale:** Prevents visual feedback loops during multi-turn execution, keeps Guide mode readable even on dense 1440p layouts, and defends against webpage prompt injection.
+
+## DEC-008: 64-Bit Win32 Clipboard/Window Safety & Synthetic Hotkey Exclusion
+- **Date:** 2026-12-21
+- **Decision:** Explicitly declare 64-bit `c_void_p`/`c_size_t`/`HWND` ctypes signatures on all Win32 clipboard (`GlobalAlloc`/`GlobalLock`/`GetClipboardData`/`SetClipboardData`) and window focus APIs, guard `double_click`/`type_text` against held PTT modifiers, detect UIPI partial `SendInput` returns, filter `SIGHTLINE_INPUT_TAG` events in `GlobalHotkeyListener` via `win32_event_filter`, and automatically fall back from Parakeet ONNX to `faster-whisper` CPU on runtime inference errors.
+- **Rationale:** Without explicit 64-bit `restype`, ctypes truncates x64 HGLOBAL pointers to 32-bit `c_int` during long clipboard pastes (`>=80` chars). Filtering Sightline's own tagged synthetic `SendInput` events guarantees automated `Esc` or `Ctrl+Space` actions never self-trigger the kill switch or push-to-talk.

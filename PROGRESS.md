@@ -13,18 +13,18 @@
 | **Phase 5** | Single All-in-One Windows Installer (`SightlineSetup.exe`) | ✅ Completed | PyInstaller spec, PerMonitorV2 manifest, generated `.ico`, `SightlineSetup.iss`, automated `setup_runtime.ps1`, `build_installer.ps1` |
 | **Phase 6** | Real Windows CI Build & Verification (`windows-latest`) | ✅ Completed | **GREEN** (run `50921162417`): 97/97 native Windows tests passed, `SightlineSetup.exe` compiled & uploaded (`SightlineSetup-Windows-x64`) |
 | **Phase 7** | Polished README & First-Run Onboarding UX | ✅ Completed | Wrote `README.md` with Mermaid architecture, RTX 3060 Ti VRAM budget, Freefall comparison, and 1-click install guide |
-| **Phase 8+** | Continuous Hardening, Fuzzing, Benchmarks & Polish Loop | 🔄 In Progress | Cycle 8: multi-step `enable_thinking=True` auto-detection, background CPU Parakeet preload, active `[Esc×2]` pill badge, and 350 ms anti-typeahead confirmation tests |
+| **Phase 8+** | Continuous Hardening, Fuzzing, Benchmarks & Polish Loop | 🔄 In Progress | Cycle 9: 64-bit Win32 clipboard/focus ctypes fix, UIPI SendInput detection, synthetic `SIGHTLINE_INPUT_TAG` hotkey filter, runtime concurrent-goal cancellation & mic error pill, Parakeet→Whisper runtime fallback, and 150-test suite (`qt_bridge` 100%, `runtime` 84%) |
 
 ## Metrics & Benchmarks
-- **Test suite:** 140 tests (all passing on Linux + real `windows-latest` CI), 0 failed, 0 warnings
-- **Ruff / Mypy:** 0 ruff errors, 0 mypy errors (Linux + real Windows)
+- **Test suite:** 150 tests (149 Linux + 150 native Windows CI), 0 failed, 0 warnings
+- **Ruff / Mypy:** 0 ruff errors, 0 mypy errors (Linux + `--platform win32` + real Windows)
 - **InstantRouter latency:** `0.013 ms` mean / `0.042 ms` p99 (target <2 ms) — 110+ EN + DE/CH zero-LLM commands
 - **2560×1440 → 1280×720 capture + mask + diff + JPEG:** **`7.54 ms` on Windows** / `10.45 ms` on Linux (target <15 ms; down from `97.84 ms`!)
 - **UIA pruning (350 → 80 elements):** `4.39 ms`, ~827 tokens
 - **Prompt & Safety 36-scenario benchmark:** `100.0%` (36/36), `0.41 ms` time-to-first-action
 - **Live Ollama (`v0.40.25`) + `qwen3.5:0.8b` multimodal test:** Verified real `/api/chat` JPEG streaming, `OLLAMA_KV_CACHE_TYPE=q4_0`, `think=False` vs `think=True` toggling, and live `AgentLoop` Guide execution
 - **Live CPU STT:** Parakeet TDT 0.6B v3 ONNX CPU (~263 ms/utterance, offline SHA-256 verified) & faster-whisper int8 CPU verified on spoken WAVs
-- **Windows CI (`windows-latest`):** ✅ GREEN (`50925686656` — 5 consecutive green Windows builds, `SightlineSetup.exe` `122.17 MB` live)
+- **Windows CI (`windows-latest`):** ✅ GREEN (`50926721714` — 6 consecutive green Windows builds, `SightlineSetup.exe` `122.2 MB` live)
 
 ## Commit History
 - `1fca221` — Phase 1: Freefall v0.3.0 audit, `DECISIONS.md`, `PROGRESS.md`
@@ -41,12 +41,10 @@
 - Cycle 5 — Manifest `PerMonitorV2` detection, PTT modifier-release guard, Onboarding `QProgressBar`, `DiffVerifier`/IPC/Parser edge-case tests (GREEN Windows CI `50923455883`)
 - Cycle 6 — 33 German/Swiss-German instant commands, Settings Live VRAM Monitor, Onboarding Auto-Setup button (GREEN Windows CI `50924568112`)
 - Cycle 7 — Win32 Named Mutex single-instance guard, German/Swiss-German `SafetyGate` UI protection, global `Ctrl+Shift+Space` Command Palette hotkey (GREEN Windows CI `50925686656`)
-- *(Cycle 8 pushing now)*
+- Cycle 8 — Multi-step `enable_thinking=True` auto-detection, background CPU Parakeet preload, active `[Esc×2]` pill badge, 350 ms anti-typeahead confirmation tests (GREEN Windows CI `50926721714`)
+- Cycle 9 — 64-bit Win32 clipboard/focus ctypes hardening, UIPI detection, synthetic hotkey exclusion, concurrent-goal cancellation, Parakeet→Whisper runtime fallback, and deep Win32/STT/QtBridge/Runtime test suite
 
-## Backlog / Next Actions
-1. Design clean modular architecture in `docs/ARCHITECTURE.md` and commit project skeleton.
-2. Implement `sightline/brain/` (`instant.py`, `uia_tree.py`, `capture.py`, `parser.py`, `ollama_client.py`, `diff_verifier.py`, `safety.py`, `agent_loop.py`).
-3. Implement `sightline/win32/`, `sightline/voice/`, `sightline/overlay/`, `sightline/ui/`, `sightline/cli.py`.
-4. Install dependencies, test real PySide6 rendering under Xvfb, test real ONNX STT on synthesized WAVs, test Ollama API compatibility, and run full E2E simulation suite.
-5. Package with PyInstaller + Inno Setup and verify green `windows-latest` GitHub Actions CI + `SightlineSetup.exe` artifact.
-6. Enter continuous improvement loop: adversarial fuzzing, prompt-injection hardening, latency benchmarks, overlay visual polish, and installer recovery hardening.
+## Active Continuous Improvement Backlog
+1. **Overlay UX Polish (Cycle 10):** Dry-Run dashed amber preview styling, click-target ripple feedback animation, and expanded adversarial prompt-injection + multi-turn obfuscated PowerShell stress tests.
+2. **Real Installer E2E Smoke Test in Windows CI (Cycle 11):** Run silent `SightlineSetup.exe /VERYSILENT /DIR=... /TASKS=""` install + installed `SightlineCLI.exe doctor --offline` + silent `unins000.exe /VERYSILENT` verification natively on `windows-latest`, plus tag-triggered GitHub Release publishing with `SHA256SUMS.txt`.
+3. **Live Ollama Regression & Prompt Efficiency (Cycle 12+):** Expand prompt-token profiling, multi-monitor DPI coordinate fuzzing, and automated local `qwen3.5` regression script.

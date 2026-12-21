@@ -257,8 +257,24 @@ class LocalSTTEngine:
                 # Parakeet TDT Conformer 8x subsampling benefits from 250ms silence margins on short commands
                 pad = np.zeros(int(self.config.sample_rate * 0.25), dtype=np.float32)
                 padded = np.concatenate([pad, trimmed, pad])
-                raw = self._model.recognize(padded, sample_rate=self.config.sample_rate)
-                text = raw if isinstance(raw, str) else " ".join(str(x) for x in raw)
+                try:
+                    raw = self._model.recognize(padded, sample_rate=self.config.sample_rate)
+                    text = raw if isinstance(raw, str) else " ".join(str(x) for x in raw)
+                except Exception as exc:
+                    if self.config.backend.lower() == "auto" and self._load_faster_whisper():
+                        logger.warning(
+                            "Parakeet ONNX inference error (%s); fell back to faster-whisper CPU",
+                            exc,
+                        )
+                        segments, _info = self._model.transcribe(
+                            trimmed,
+                            beam_size=1,
+                            vad_filter=False,
+                            condition_on_previous_text=False,
+                        )
+                        text = " ".join(seg.text for seg in segments)
+                    else:
+                        raise
             else:
                 segments, _info = self._model.transcribe(
                     trimmed,

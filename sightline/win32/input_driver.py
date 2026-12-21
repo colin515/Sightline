@@ -213,9 +213,10 @@ class Win32InputDriver:
     Improvements over Freefall:
     - Calibrated 45 ms double-click interval (reliable across Explorer, Chrome, Electron).
     - Exact notch scrolling (`amount * WHEEL_DELTA`, zero 3x overscroll bug).
-    - Fast cancellable Unicode typing with automatic clipboard paste (with save/restore)
-      for long strings > 80 characters.
-    - Layout-aware VK resolution + safe modifier release.
+    - Fast cancellable Unicode typing with automatic 64-bit-safe clipboard paste
+      (with save/restore) for long strings >= 80 characters.
+    - Layout-aware VK resolution + physical modifier-release guard after PTT.
+    - UIPI (elevated Admin window) partial-SendInput detection.
     - Background UIA InvokePattern/TogglePattern/ValuePattern without moving the cursor.
     """
 
@@ -225,12 +226,15 @@ class Win32InputDriver:
         char_delay_s: float = 0.006,
         clipboard_threshold: int = 80,
         virtual_rect: Rect | None = None,
+        enable_native: bool | None = None,
     ) -> None:
         self.double_click_gap_s = double_click_gap_s
         self.char_delay_s = char_delay_s
         self.clipboard_threshold = clipboard_threshold
         self._virtual_rect_override = virtual_rect
-        if sys.platform == "win32":
+        self._native_enabled = (sys.platform == "win32") if enable_native is None else enable_native
+        self.last_uipi_blocked: bool = False
+        if self._native_enabled and sys.platform == "win32":
             ensure_dpi_aware()
 
     def _virtual_rect(self) -> Rect:
@@ -239,13 +243,19 @@ class Win32InputDriver:
         return get_virtual_screen_rect()
 
     def _send_inputs(self, items: list[INPUT]) -> int:
-        if sys.platform != "win32" or not items:
+        if not self._native_enabled or not items:
+            return len(items)
+        if sys.platform != "win32":
             return len(items)
         arr = (INPUT * len(items))(*items)
         user32 = ctypes.windll.user32
         user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
         user32.SendInput.restype = wintypes.UINT
         sent = int(user32.SendInput(len(items), arr, ctypes.sizeof(INPUT)))
+        if sent < len(items):
+            self.last_uipi_blocked = True
+        else:
+            self.last_uipi_blocked = False
         return sent
 
     def _make_mouse_event(self, dx: int, dy: int, flags: int, mouse_data: int = 0) -> INPUT:
@@ -276,11 +286,14 @@ class Win32InputDriver:
     def _wait_for_modifiers_released(self, max_wait_s: float = 0.18) -> None:
         """Wait briefly if Ctrl/Alt/Shift is still physically held (e.g., right after Ctrl+Space PTT).
 
-        Prevents an instant `scroll down` from accidentally triggering Ctrl+Wheel browser zoom.
+        Prevents an instant `scroll down` from triggering Ctrl+Wheel zoom, or `double_click` / `type`
+        from firing Ctrl+Click / Ctrl+A.
         """
-        if sys.platform != "win32":
+        if not self._native_enabled or sys.platform != "win32":
             return
         user32 = ctypes.windll.user32
+        user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+        user32.GetAsyncKeyState.restype = ctypes.c_short
         mod_vks = (0x11, 0x12, 0x10)  # VK_CONTROL, VK_MENU, VK_SHIFT
         deadline = time.monotonic() + max_wait_s
         while time.monotonic() < deadline:
@@ -290,7 +303,7 @@ class Win32InputDriver:
 
     def move_cursor(self, x: int, y: int) -> None:
         """Move the cursor to exact physical virtual-desktop coordinates."""
-        if sys.platform != "win32":
+        if not self._native_enabled:
             return
         nx, ny = normalize_to_sendinput_abs(x, y, self._virtual_rect())
         ev = self._make_mouse_event(
@@ -302,7 +315,7 @@ class Win32InputDriver:
 
     def click(self, x: int, y: int, button: str = "left") -> None:
         """Move to (x, y) and perform a crisp single mouse click."""
-        if sys.platform != "win32":
+        if not self._native_enabled:
             return
         self._wait_for_modifiers_released(max_wait_s=0.12)
         btn = button.lower()
@@ -325,8 +338,9 @@ class Win32InputDriver:
 
     def double_click(self, x: int, y: int) -> None:
         """Perform a calibrated Windows double-click with reliable inter-click gap."""
-        if sys.platform != "win32":
+        if not self._native_enabled:
             return
+        self._wait_for_modifiers_released(max_wait_s=0.12)
         nx, ny = normalize_to_sendinput_abs(x, y, self._virtual_rect())
         move_flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK
         self._send_inputs([self._make_mouse_event(nx, ny, move_flags)])
@@ -346,13 +360,37 @@ class Win32InputDriver:
         )
 
     def _clipboard_paste(self, text: str) -> bool:
-        """Temporarily save clipboard text, paste via Ctrl+V, and restore previous clipboard."""
-        if sys.platform != "win32":
+        """Temporarily save clipboard text, paste via Ctrl+V, and restore previous clipboard.
+
+        Explicitly configures 64-bit ctypes signatures (`c_void_p`/`c_size_t`) on Win32 Global*
+        and Clipboard APIs so HGLOBAL handles and locked pointers are never truncated on x64 Windows.
+        """
+        if not self._native_enabled or sys.platform != "win32":
             return False
         user32 = ctypes.windll.user32
         kernel32 = ctypes.windll.kernel32
         CF_UNICODETEXT = 13
         GMEM_MOVEABLE = 0x0002
+
+        user32.OpenClipboard.argtypes = [wintypes.HWND]
+        user32.OpenClipboard.restype = wintypes.BOOL
+        user32.CloseClipboard.argtypes = []
+        user32.CloseClipboard.restype = wintypes.BOOL
+        user32.EmptyClipboard.argtypes = []
+        user32.EmptyClipboard.restype = wintypes.BOOL
+        user32.GetClipboardData.argtypes = [wintypes.UINT]
+        user32.GetClipboardData.restype = ctypes.c_void_p
+        user32.SetClipboardData.argtypes = [wintypes.UINT, ctypes.c_void_p]
+        user32.SetClipboardData.restype = ctypes.c_void_p
+
+        kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+        kernel32.GlobalAlloc.restype = ctypes.c_void_p
+        kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+        kernel32.GlobalLock.restype = ctypes.c_void_p
+        kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+        kernel32.GlobalUnlock.restype = wintypes.BOOL
+        kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
+        kernel32.GlobalFree.restype = ctypes.c_void_p
 
         def _get_clip() -> str | None:
             if not user32.OpenClipboard(0):
@@ -410,8 +448,9 @@ class Win32InputDriver:
         cancel_check: Callable[[], bool] | None = None,
     ) -> None:
         """Type full Unicode text cleanly, supporting German/accented/UTF-16 characters and submit."""
-        if sys.platform != "win32":
+        if not self._native_enabled:
             return
+        self._wait_for_modifiers_released(max_wait_s=0.12)
 
         if (
             len(text) >= self.clipboard_threshold
@@ -451,7 +490,7 @@ class Win32InputDriver:
 
     def hotkey(self, keys: list[str]) -> None:
         """Press a key chord (e.g., ['ctrl', 'shift', 't']) and release in reverse order."""
-        if sys.platform != "win32" or not keys:
+        if not self._native_enabled or not keys:
             return
         vks = [resolve_vk(k) for k in keys]
         down_events: list[INPUT] = []
@@ -468,7 +507,7 @@ class Win32InputDriver:
 
     def scroll(self, direction: str, amount: int) -> None:
         """Scroll accurately by `amount` wheel notches in the requested direction."""
-        if sys.platform != "win32":
+        if not self._native_enabled:
             return
         self._wait_for_modifiers_released(max_wait_s=0.22)
         notches = max(1, min(30, int(amount)))
@@ -487,13 +526,26 @@ class Win32InputDriver:
 
     def focus_window(self, query: str) -> bool:
         """Bring an open window matching `query` to the foreground, or launch known app."""
-        if sys.platform != "win32":
+        if not self._native_enabled or sys.platform != "win32":
             return False
         needle = query.strip().lower()
         if not needle:
             return False
 
         user32 = ctypes.windll.user32
+        user32.IsWindowVisible.argtypes = [wintypes.HWND]
+        user32.IsWindowVisible.restype = wintypes.BOOL
+        user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+        user32.GetWindowTextLengthW.restype = ctypes.c_int
+        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetWindowTextW.restype = ctypes.c_int
+        user32.IsIconic.argtypes = [wintypes.HWND]
+        user32.IsIconic.restype = wintypes.BOOL
+        user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+        user32.ShowWindow.restype = wintypes.BOOL
+        user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+        user32.SetForegroundWindow.restype = wintypes.BOOL
+
         matched_hwnd: list[int] = []
 
         WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -518,8 +570,15 @@ class Win32InputDriver:
             SW_RESTORE = 9
             if user32.IsIconic(hwnd):
                 user32.ShowWindow(hwnd, SW_RESTORE)
-            # Brief Alt tap bypasses Windows foreground lock reliably
-            user32.SetForegroundWindow(hwnd)
+            if not user32.SetForegroundWindow(hwnd):
+                # Brief synthetic Alt tap satisfies Windows' foreground lock rule cleanly
+                self._send_inputs(
+                    [
+                        self._make_key_event(vk=0x12, flags=0),
+                        self._make_key_event(vk=0x12, flags=KEYEVENTF_KEYUP),
+                    ]
+                )
+                user32.SetForegroundWindow(hwnd)
             return True
 
         # Fallback: launch well-known safe Windows app
@@ -537,7 +596,7 @@ class Win32InputDriver:
 
     def background_invoke(self, element: UIElement) -> bool:
         """Invoke a UIA element without hijacking the physical mouse cursor."""
-        if sys.platform != "win32":
+        if not self._native_enabled or sys.platform != "win32":
             return False
         try:
             import uiautomation as auto  # type: ignore[import-untyped]
@@ -576,7 +635,7 @@ class Win32InputDriver:
         submit: bool = False,
     ) -> bool:
         """Set a UIA ValuePattern control in the background without stealing cursor focus."""
-        if sys.platform != "win32":
+        if not self._native_enabled or sys.platform != "win32":
             return False
         try:
             import uiautomation as auto  # type: ignore[import-untyped]

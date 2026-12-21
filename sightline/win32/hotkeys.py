@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
+import sys
 import threading
 import time
 from collections.abc import Callable
+from typing import Any
 
-from sightline.models import Rect  # noqa: F401 - reserved for future region guards
+from sightline.win32.input_driver import SIGHTLINE_INPUT_TAG
 
 logger = logging.getLogger(__name__)
 
@@ -15,8 +17,10 @@ logger = logging.getLogger(__name__)
 class GlobalHotkeyListener:
     """Listens globally for double-Esc kill switch and push-to-talk (e.g., Ctrl+Space).
 
-    Uses pynput in a dedicated daemon thread (never blocking asyncio event loops) and
-    degrades cleanly in headless environments where no display server / input hook exists.
+    Uses pynput in a dedicated daemon thread (never blocking asyncio event loops), filters out
+    Sightline's own synthetic SendInput events (`SIGHTLINE_INPUT_TAG`) on Windows so automated
+    keystrokes never self-trigger hotkeys or the kill switch, and degrades cleanly in headless
+    environments where no display server / input hook exists.
     """
 
     def __init__(
@@ -44,6 +48,11 @@ class GlobalHotkeyListener:
         self._lock = threading.Lock()
         self._listener: object | None = None
         self._running = False
+
+    @staticmethod
+    def _is_synthetic_sightline_event(data: Any) -> bool:
+        """Return True if a Windows KBDLLHOOKSTRUCT event originated from Sightline's SendInput."""
+        return getattr(data, "dwExtraInfo", None) == SIGHTLINE_INPUT_TAG
 
     def _normalize_key(self, key: object) -> str:
         name = getattr(key, "name", None)
@@ -74,11 +83,12 @@ class GlobalHotkeyListener:
             if key_name == "esc":
                 if self._last_esc_t > 0 and (ts - self._last_esc_t) <= self._double_esc_window_s:
                     self._last_esc_t = 0.0
+                    self._pressed.clear()
                     fire_kill = True
                 else:
                     self._last_esc_t = ts
 
-            if key_name:
+            if key_name and not fire_kill:
                 self._pressed.add(key_name)
                 if (
                     self._palette_keys
@@ -148,7 +158,13 @@ class GlobalHotkeyListener:
                 if norm:
                     self.handle_key_release(norm)
 
-            listener = keyboard.Listener(on_press=_on_press, on_release=_on_release)
+            kwargs: dict[str, Any] = {"on_press": _on_press, "on_release": _on_release}
+            if sys.platform == "win32":
+                kwargs["win32_event_filter"] = (
+                    lambda _msg, data: not self._is_synthetic_sightline_event(data)
+                )
+
+            listener = keyboard.Listener(**kwargs)
             listener.daemon = True
             listener.start()
             self._listener = listener
