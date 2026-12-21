@@ -1,0 +1,631 @@
+"""Smooth PySide6 transparent, click-through, always-on-top Windows overlay renderer."""
+
+from __future__ import annotations
+
+import ctypes
+import math
+import sys
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, QTimer
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetrics,
+    QImage,
+    QMouseEvent,
+    QPainter,
+    QPainterPath,
+    QPaintEvent,
+    QPen,
+)
+from PySide6.QtWidgets import QWidget
+
+from sightline.models import OverlayState, Rect
+from sightline.overlay.layout import clamp_rect_to_bounds, place_callout_rect
+
+# Win32 Extended Window Style flags for click-through, non-activating overlay
+GWL_EXSTYLE = -20
+WS_EX_LAYERED = 0x00080000
+WS_EX_TRANSPARENT = 0x00000020
+WS_EX_TOPMOST = 0x00000008
+WS_EX_NOACTIVATE = 0x08000000
+WS_EX_TOOLWINDOW = 0x00000080
+WDA_EXCLUDEFROMCAPTURE = 0x00000011
+
+
+@dataclass(slots=True)
+class OverlayItem:
+    """Single rendered annotation primitive with smooth fade-in / fade-out lifecycle."""
+
+    item_id: str
+    kind: str  # box | arrow | highlight | callout
+    created_at: float
+    duration_ms: int = 6000
+    color: str = "#38BDF8"
+    text: str = ""
+    rect: Rect | None = None
+    x1: int = 0
+    y1: int = 0
+    x2: int = 0
+    y2: int = 0
+    target_rect: Rect | None = None
+    placed_card_rect: Rect | None = None
+
+    def opacity(self, now: float) -> float:
+        age_ms = (now - self.created_at) * 1000.0
+        if age_ms < 0:
+            return 0.0
+        fade_in_ms = 140.0
+        fade_out_ms = 280.0
+        if age_ms < fade_in_ms:
+            return max(0.0, min(1.0, age_ms / fade_in_ms))
+        if self.duration_ms > 0:
+            remaining = self.duration_ms - age_ms
+            if remaining <= 0:
+                return 0.0
+            if remaining < fade_out_ms:
+                return max(0.0, min(1.0, remaining / fade_out_ms))
+        return 1.0
+
+
+@dataclass(slots=True)
+class ConfirmationModalState:
+    """Active safety confirmation dialog rendered directly on the overlay."""
+
+    request_id: str
+    title: str
+    action_summary: str
+    reason: str
+    created_at: float
+    timeout_s: float = 45.0
+    approve_rect: Rect = field(default_factory=lambda: Rect(0, 0, 1, 1))
+    deny_rect: Rect = field(default_factory=lambda: Rect(0, 0, 1, 1))
+    card_rect: Rect = field(default_factory=lambda: Rect(0, 0, 1, 1))
+
+
+STATE_COLORS: dict[OverlayState, str] = {
+    OverlayState.IDLE: "#64748B",
+    OverlayState.LISTENING: "#38BDF8",
+    OverlayState.THINKING: "#A855F7",
+    OverlayState.ACTING: "#22C55E",
+    OverlayState.GUIDE: "#22C55E",
+    OverlayState.CONFIRM: "#F59E0B",
+    OverlayState.STOPPED: "#EF4444",
+    OverlayState.ERROR: "#EF4444",
+}
+
+
+class SightlineOverlayWindow(QWidget):
+    """Frameless, transparent, click-through, DPI-aware multi-monitor overlay window.
+
+    On Windows:
+    - Applies `WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`.
+    - Applies `SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)` so screen capture
+      never sees Sightline's own boxes, arrows, or status pill.
+    - Temporarily toggles `WS_EX_TRANSPARENT` off ONLY while a safety confirmation card is
+      visible so the user can click Approve / Deny safely.
+    """
+
+    def __init__(
+        self,
+        virtual_rect: Rect | None = None,
+        on_confirm_response: Callable[[str, bool], None] | None = None,
+        on_stop_clicked: Callable[[], None] | None = None,
+    ) -> None:
+        super().__init__(None)
+        self._virtual_rect = virtual_rect or Rect(0, 0, 1280, 720)
+        self._on_confirm_response = on_confirm_response
+        self._on_stop_clicked = on_stop_clicked
+
+        self._items: dict[str, OverlayItem] = {}
+        self._status_state = OverlayState.IDLE
+        self._status_mode = "guide"
+        self._status_text = "Sightline Ready"
+        self._confirm_modal: ConfirmationModalState | None = None
+        self._click_through = True
+        self._pill_stop_rect = Rect(0, 0, 0, 0)
+
+        self.setWindowTitle("Sightline Overlay")
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+            | Qt.WindowType.WindowDoesNotAcceptFocus
+        )
+        self.setGeometry(
+            self._virtual_rect.x,
+            self._virtual_rect.y,
+            self._virtual_rect.width,
+            self._virtual_rect.height,
+        )
+
+        # 60 FPS animation tick — automatically sleeps when nothing is animating
+        self._anim_timer = QTimer(self)
+        self._anim_timer.setInterval(16)
+        self._anim_timer.timeout.connect(self._tick)
+
+    def _to_local_x(self, px: int) -> int:
+        return px - self._virtual_rect.x
+
+    def _to_local_y(self, py: int) -> int:
+        return py - self._virtual_rect.y
+
+    def _to_local_rect(self, r: Rect) -> Rect:
+        return Rect(self._to_local_x(r.x), self._to_local_y(r.y), r.width, r.height)
+
+    def apply_win32_overlay_flags(self, click_through: bool = True) -> None:
+        """Apply native Win32 click-through, no-activate, and capture-exclusion flags."""
+        self._click_through = click_through
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, click_through)
+        if sys.platform != "win32":
+            return
+        try:
+            hwnd = int(self.winId())
+            user32 = ctypes.windll.user32
+            ex_style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+            ex_style |= WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
+            if click_through:
+                ex_style |= WS_EX_TRANSPARENT
+            else:
+                ex_style &= ~WS_EX_TRANSPARENT
+            user32.SetWindowLongW(hwnd, GWL_EXSTYLE, ex_style)
+            # Exclude Sightline's own overlay from screenshots/DXGI capture!
+            user32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)
+        except Exception:
+            pass
+
+    def showEvent(self, event: Any) -> None:
+        super().showEvent(event)
+        self.apply_win32_overlay_flags(click_through=self._confirm_modal is None)
+
+    @property
+    def active_items(self) -> list[OverlayItem]:
+        return list(self._items.values())
+
+    @property
+    def confirmation_modal(self) -> ConfirmationModalState | None:
+        return self._confirm_modal
+
+    def apply_ipc_message(self, payload: dict[str, Any], now: float | None = None) -> None:
+        """Apply a decoded IPC message from Brain immediately on the Qt GUI thread."""
+        ts = time.monotonic() if now is None else now
+        mtype = payload.get("type", "")
+        data = payload.get("data") or {}
+
+        if mtype == "overlay.status":
+            try:
+                self._status_state = OverlayState(str(data.get("state", "idle")))
+            except ValueError:
+                self._status_state = OverlayState.IDLE
+            self._status_mode = str(data.get("mode", self._status_mode))
+            self._status_text = str(data.get("text", ""))
+            self.update()
+            return
+
+        if mtype == "overlay.clear":
+            self._items.clear()
+            self._confirm_modal = None
+            self.apply_win32_overlay_flags(click_through=True)
+            self._anim_timer.stop()
+            self.update()
+            return
+
+        if mtype == "overlay.draw":
+            item_id = str(data.get("id", f"item-{len(self._items) + 1}"))
+            kind = str(data.get("kind", "box"))
+            item = OverlayItem(
+                item_id=item_id,
+                kind=kind,
+                created_at=ts,
+                duration_ms=int(data.get("duration_ms", 6000)),
+                color=str(data.get("color", "#38BDF8")),
+                text=str(data.get("text", "")),
+                rect=Rect.from_dict(data["rect"]) if data.get("rect") else None,
+                x1=int(data.get("x1", data.get("x", 0))),
+                y1=int(data.get("y1", data.get("y", 0))),
+                x2=int(data.get("x2", 0)),
+                y2=int(data.get("y2", 0)),
+                target_rect=Rect.from_dict(data["target_rect"]) if data.get("target_rect") else None,
+            )
+            self._items[item_id] = item
+            self._recompute_callout_layout()
+            if not self._anim_timer.isActive():
+                self._anim_timer.start()
+            self.update()
+            return
+
+        if mtype == "overlay.confirm":
+            self._confirm_modal = ConfirmationModalState(
+                request_id=str(data.get("request_id", "")),
+                title=str(data.get("title", "Confirm Action")),
+                action_summary=str(data.get("action_summary", "")),
+                reason=str(data.get("reason", "")),
+                created_at=ts,
+                timeout_s=float(data.get("timeout_s", 45.0)),
+            )
+            self._status_state = OverlayState.CONFIRM
+            self._status_text = "Waiting for confirmation"
+            self.apply_win32_overlay_flags(click_through=False)
+            if not self._anim_timer.isActive():
+                self._anim_timer.start()
+            self.update()
+
+    def resolve_confirmation(self, approved: bool) -> None:
+        modal = self._confirm_modal
+        if modal is None:
+            return
+        req_id = modal.request_id
+        self._confirm_modal = None
+        self.apply_win32_overlay_flags(click_through=True)
+        self._status_state = OverlayState.IDLE
+        self._status_text = "Approved" if approved else "Cancelled"
+        if self._on_confirm_response is not None:
+            self._on_confirm_response(req_id, approved)
+        self.update()
+
+    def _recompute_callout_layout(self) -> None:
+        """Run collision-avoidance layout across all callout and highlight notes."""
+        local_bounds = Rect(0, 0, self._virtual_rect.width, self._virtual_rect.height)
+        # Reserve top status pill area so callouts never collide with the status pill
+        occupied: list[Rect] = [
+            Rect(max(0, local_bounds.width // 2 - 200), 8, 400, 52)
+        ]
+        font = QFont("Segoe UI", 10)
+        fm = QFontMetrics(font)
+
+        for item in self._items.values():
+            if item.kind == "callout" and item.text:
+                text_w = min(320, max(120, fm.horizontalAdvance(item.text) + 28))
+                lines = max(1, math.ceil(fm.horizontalAdvance(item.text) / max(1, text_w - 24)))
+                card_h = max(36, lines * (fm.height() + 4) + 18)
+                ax = self._to_local_x(item.x1)
+                ay = self._to_local_y(item.y1)
+                t_rect = self._to_local_rect(item.target_rect) if item.target_rect else None
+                placed = place_callout_rect(
+                    anchor_x=ax,
+                    anchor_y=ay,
+                    card_width=text_w,
+                    card_height=card_h,
+                    screen_bounds=local_bounds,
+                    occupied=occupied,
+                    target_rect=t_rect,
+                )
+                item.placed_card_rect = placed
+                occupied.append(placed.expanded(6))
+            elif item.kind == "highlight" and item.rect and item.text:
+                local_r = self._to_local_rect(item.rect)
+                text_w = min(340, max(140, fm.horizontalAdvance(item.text) + 28))
+                card_h = 40
+                placed = place_callout_rect(
+                    anchor_x=local_r.center_x,
+                    anchor_y=local_r.y,
+                    card_width=text_w,
+                    card_height=card_h,
+                    screen_bounds=local_bounds,
+                    occupied=occupied,
+                    target_rect=local_r,
+                )
+                item.placed_card_rect = placed
+                occupied.append(placed.expanded(6))
+
+    def _tick(self) -> None:
+        now = time.monotonic()
+        expired = [k for k, v in self._items.items() if v.opacity(now) <= 0.0]
+        for k in expired:
+            self._items.pop(k, None)
+        if self._confirm_modal is not None:
+            if (now - self._confirm_modal.created_at) >= self._confirm_modal.timeout_s:
+                self.resolve_confirmation(False)
+        if not self._items and self._confirm_modal is None:
+            self._anim_timer.stop()
+        self.update()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        pos = event.position()
+        px, py = int(pos.x()), int(pos.y())
+        if self._confirm_modal is not None:
+            # 350 ms anti-typeahead guard so stray clicks right when modal appears cannot self-approve
+            if (time.monotonic() - self._confirm_modal.created_at) >= 0.35:
+                if self._confirm_modal.approve_rect.contains(px, py):
+                    self.resolve_confirmation(True)
+                    return
+                if self._confirm_modal.deny_rect.contains(px, py):
+                    self.resolve_confirmation(False)
+                    return
+        if self._pill_stop_rect.contains(px, py) and self._on_stop_clicked:
+            self._on_stop_clicked()
+            return
+        super().mousePressEvent(event)
+
+    def paintEvent(self, _event: QPaintEvent) -> None:
+        painter = QPainter(self)
+        self.render_overlay(painter, now=time.monotonic())
+        painter.end()
+
+    def render_to_image(self, now: float | None = None) -> QImage:
+        """Render the complete overlay to an ARGB32 QImage (for deterministic headless GUI tests)."""
+        img = QImage(
+            self._virtual_rect.width,
+            self._virtual_rect.height,
+            QImage.Format.Format_ARGB32_Premultiplied,
+        )
+        img.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(img)
+        self.render_overlay(painter, now=now)
+        painter.end()
+        return img
+
+    def render_overlay(self, painter: QPainter, now: float | None = None) -> None:
+        """Paint all active boxes, curved arrows, spotlights, callouts, status pill, and confirm modal."""
+        ts = time.monotonic() if now is None else now
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+
+        local_bounds = Rect(0, 0, self._virtual_rect.width, self._virtual_rect.height)
+
+        # 1. Dimmed spotlight backdrops first
+        highlights = [it for it in self._items.values() if it.kind == "highlight" and it.rect]
+        if highlights:
+            full_path = QPainterPath()
+            full_path.addRect(QRectF(0, 0, local_bounds.width, local_bounds.height))
+            cutout = QPainterPath()
+            max_op = 0.0
+            for hl in highlights:
+                op = hl.opacity(ts)
+                max_op = max(max_op, op)
+                if op > 0 and hl.rect is not None:
+                    lr = self._to_local_rect(hl.rect).expanded(6)
+                    cutout.addRoundedRect(QRectF(lr.x, lr.y, lr.width, lr.height), 10.0, 10.0)
+            if max_op > 0:
+                dim_path = full_path.subtracted(cutout)
+                painter.fillPath(dim_path, QColor(8, 12, 22, int(135 * max_op)))
+
+        # 2. Boxes, highlights, arrows, callouts
+        for item in self._items.values():
+            op = item.opacity(ts)
+            if op <= 0.0:
+                continue
+            painter.save()
+            painter.setOpacity(op)
+            if item.kind in ("box", "highlight") and item.rect is not None:
+                self._paint_box(painter, item, local_bounds)
+            elif item.kind == "arrow":
+                self._paint_arrow(painter, item, local_bounds)
+            elif item.kind == "callout":
+                self._paint_callout(painter, item)
+            painter.restore()
+
+        # 3. Floating status pill (top-center)
+        self._paint_status_pill(painter, local_bounds)
+
+        # 4. Interactive safety confirmation card (center screen)
+        if self._confirm_modal is not None:
+            self._paint_confirm_modal(painter, local_bounds, self._confirm_modal)
+
+    def _paint_box(self, painter: QPainter, item: OverlayItem, bounds: Rect) -> None:
+        assert item.rect is not None
+        lr = self._to_local_rect(item.rect)
+        base_color = QColor(item.color)
+
+        # Outer soft glow (3 concentric strokes)
+        for width_px, alpha in ((10, 35), (6, 75), (2.5, 240)):
+            c = QColor(base_color)
+            c.setAlpha(alpha)
+            pen = QPen(c, width_px)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.setPen(pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(QRectF(lr.x, lr.y, lr.width, lr.height), 8.0, 8.0)
+
+        # Subtle tinted interior fill
+        fill = QColor(base_color)
+        fill.setAlpha(28)
+        painter.fillRect(QRectF(lr.x + 1, lr.y + 1, max(1, lr.width - 2), max(1, lr.height - 2)), fill)
+
+        # Label pill clamped within bounds
+        if item.text:
+            if item.kind == "highlight" and item.placed_card_rect is not None:
+                self._paint_card(painter, item.placed_card_rect, item.text, base_color)
+            else:
+                font = QFont("Segoe UI", 9, QFont.Weight.DemiBold)
+                painter.setFont(font)
+                fm = QFontMetrics(font)
+                tw = fm.horizontalAdvance(item.text) + 18
+                th = fm.height() + 8
+                badge = clamp_rect_to_bounds(Rect(lr.x, lr.y - th - 6, tw, th), bounds, margin=8)
+                bg = QColor(15, 23, 42, 230)
+                painter.setPen(QPen(base_color, 1.5))
+                painter.setBrush(bg)
+                painter.drawRoundedRect(QRectF(badge.x, badge.y, badge.width, badge.height), 6.0, 6.0)
+                painter.setPen(QColor("#F8FAFC"))
+                painter.drawText(
+                    QRect(badge.x + 9, badge.y, badge.width - 18, badge.height),
+                    Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                    item.text,
+                )
+
+    def _paint_arrow(self, painter: QPainter, item: OverlayItem, bounds: Rect) -> None:
+        x1, y1 = float(self._to_local_x(item.x1)), float(self._to_local_y(item.y1))
+        x2, y2 = float(self._to_local_x(item.x2)), float(self._to_local_y(item.y2))
+        dx, dy = x2 - x1, y2 - y1
+        dist = math.hypot(dx, dy)
+        if dist < 4.0:
+            return
+
+        # Subtle curve perpendicular to line segment
+        mx, my = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+        curve_offset = min(48.0, dist * 0.16)
+        nx, ny = -dy / dist, dx / dist
+        cx, cy = mx + nx * curve_offset, my + ny * curve_offset
+
+        path = QPainterPath(QPointF(x1, y1))
+        path.quadTo(QPointF(cx, cy), QPointF(x2, y2))
+
+        base_color = QColor(item.color)
+        for width_px, alpha in ((8.0, 50), (3.2, 245)):
+            c = QColor(base_color)
+            c.setAlpha(alpha)
+            pen = QPen(c, width_px, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+            painter.setPen(pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(path)
+
+        # Arrowhead aligned with tangent at end of quadratic Bezier (from control point -> end)
+        angle = math.atan2(y2 - cy, x2 - cx)
+        head_len = 15.0
+        spread = math.radians(26.0)
+        p1 = QPointF(x2 - head_len * math.cos(angle - spread), y2 - head_len * math.sin(angle - spread))
+        p2 = QPointF(x2 - head_len * math.cos(angle + spread), y2 - head_len * math.sin(angle + spread))
+        head = QPainterPath(QPointF(x2, y2))
+        head.lineTo(p1)
+        head.lineTo(p2)
+        head.closeSubpath()
+        painter.fillPath(head, base_color)
+
+        if item.text:
+            font = QFont("Segoe UI", 9, QFont.Weight.DemiBold)
+            painter.setFont(font)
+            fm = QFontMetrics(font)
+            tw = fm.horizontalAdvance(item.text) + 18
+            th = fm.height() + 8
+            # Quadratic midpoint at t=0.5
+            qx = int(0.25 * x1 + 0.5 * cx + 0.25 * x2)
+            qy = int(0.25 * y1 + 0.5 * cy + 0.25 * y2)
+            badge = clamp_rect_to_bounds(Rect(qx - tw // 2, qy - th - 6, tw, th), bounds, margin=8)
+            self._paint_card(painter, badge, item.text, base_color)
+
+    def _paint_callout(self, painter: QPainter, item: OverlayItem) -> None:
+        if item.placed_card_rect is None:
+            return
+        card = item.placed_card_rect
+        ax = self._to_local_x(item.x1)
+        ay = self._to_local_y(item.y1)
+        base_color = QColor(item.color)
+
+        # Leader line connecting anchor to nearest edge of callout card
+        pen = QPen(base_color, 2.0, Qt.PenStyle.DashLine)
+        painter.setPen(pen)
+        painter.drawLine(QPoint(ax, ay), QPoint(card.center_x, card.center_y))
+        painter.setBrush(base_color)
+        painter.drawEllipse(QPointF(ax, ay), 4.5, 4.5)
+
+        self._paint_card(painter, card, item.text, base_color)
+
+    def _paint_card(self, painter: QPainter, rect: Rect, text: str, accent: QColor) -> None:
+        painter.setPen(QPen(accent, 1.6))
+        painter.setBrush(QColor(15, 23, 42, 236))
+        painter.drawRoundedRect(QRectF(rect.x, rect.y, rect.width, rect.height), 9.0, 9.0)
+        font = QFont("Segoe UI", 10)
+        painter.setFont(font)
+        painter.setPen(QColor("#F8FAFC"))
+        painter.drawText(
+            QRect(rect.x + 12, rect.y + 6, max(1, rect.width - 24), max(1, rect.height - 12)),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextWordWrap,
+            text,
+        )
+
+    def _paint_status_pill(self, painter: QPainter, bounds: Rect) -> None:
+        dot_color = QColor(STATE_COLORS.get(self._status_state, "#64748B"))
+        mode_tag = self._status_mode.upper().replace("_", "-")
+        label = f"{mode_tag}  •  {self._status_text or self._status_state.value.title()}"
+        font = QFont("Segoe UI", 9, QFont.Weight.DemiBold)
+        painter.setFont(font)
+        fm = QFontMetrics(font)
+        pill_w = min(bounds.width - 32, max(190, fm.horizontalAdvance(label) + 56))
+        pill_h = 34
+        px = bounds.width // 2 - pill_w // 2
+        py = 12
+
+        painter.setPen(QPen(QColor(148, 163, 184, 110), 1.2))
+        painter.setBrush(QColor(15, 23, 42, 228))
+        painter.drawRoundedRect(QRectF(px, py, pill_w, pill_h), 17.0, 17.0)
+
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(dot_color)
+        painter.drawEllipse(QPointF(px + 18, py + pill_h / 2.0), 5.0, 5.0)
+
+        painter.setPen(QColor("#F1F5F9"))
+        painter.drawText(
+            QRect(px + 32, py, pill_w - 44, pill_h),
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            label,
+        )
+        self._pill_stop_rect = Rect(px, py, pill_w, pill_h)
+
+    def _paint_confirm_modal(
+        self, painter: QPainter, bounds: Rect, modal: ConfirmationModalState
+    ) -> None:
+        # Subtle modal backdrop dim
+        painter.fillRect(QRect(0, 0, bounds.width, bounds.height), QColor(8, 12, 22, 110))
+
+        card_w = min(460, bounds.width - 40)
+        card_h = 190
+        cx = bounds.width // 2 - card_w // 2
+        cy = bounds.height // 2 - card_h // 2
+        modal.card_rect = Rect(cx, cy, card_w, card_h)
+
+        painter.setPen(QPen(QColor("#F59E0B"), 2.0))
+        painter.setBrush(QColor(15, 23, 42, 248))
+        painter.drawRoundedRect(QRectF(cx, cy, card_w, card_h), 14.0, 14.0)
+
+        title_font = QFont("Segoe UI", 12, QFont.Weight.Bold)
+        painter.setFont(title_font)
+        painter.setPen(QColor("#FBBF24"))
+        painter.drawText(
+            QRect(cx + 20, cy + 16, card_w - 40, 28),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            f"⚠ {modal.title}",
+        )
+
+        body_font = QFont("Segoe UI", 10)
+        painter.setFont(body_font)
+        painter.setPen(QColor("#E2E8F0"))
+        painter.drawText(
+            QRect(cx + 20, cy + 48, card_w - 40, 68),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap,
+            f"{modal.reason}\nAction: {modal.action_summary}",
+        )
+
+        btn_w = 130
+        btn_h = 38
+        btn_y = cy + card_h - btn_h - 18
+        deny_rect = Rect(cx + card_w - btn_w * 2 - 32, btn_y, btn_w, btn_h)
+        approve_rect = Rect(cx + card_w - btn_w - 20, btn_y, btn_w, btn_h)
+        modal.deny_rect = deny_rect
+        modal.approve_rect = approve_rect
+
+        # Deny button
+        painter.setPen(QPen(QColor("#EF4444"), 1.5))
+        painter.setBrush(QColor(127, 29, 29, 210))
+        painter.drawRoundedRect(
+            QRectF(deny_rect.x, deny_rect.y, deny_rect.width, deny_rect.height), 8.0, 8.0
+        )
+        painter.setPen(QColor("#FEE2E2"))
+        painter.drawText(
+            QRect(deny_rect.x, deny_rect.y, deny_rect.width, deny_rect.height),
+            Qt.AlignmentFlag.AlignCenter,
+            "Deny (Esc)",
+        )
+
+        # Approve button
+        painter.setPen(QPen(QColor("#22C55E"), 1.5))
+        painter.setBrush(QColor(20, 83, 45, 220))
+        painter.drawRoundedRect(
+            QRectF(approve_rect.x, approve_rect.y, approve_rect.width, approve_rect.height),
+            8.0,
+            8.0,
+        )
+        painter.setPen(QColor("#DCFCE7"))
+        painter.drawText(
+            QRect(approve_rect.x, approve_rect.y, approve_rect.width, approve_rect.height),
+            Qt.AlignmentFlag.AlignCenter,
+            "Allow Action",
+        )
