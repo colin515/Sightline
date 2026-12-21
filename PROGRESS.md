@@ -7,8 +7,8 @@
 | Phase | Description | Status | Notes |
 |---|---|---|---|
 | **Phase 1** | Deep Reverse-Engineering of Freefall (`v0.3.0`) | ✅ Completed | Audited in `docs/FREEFALL_AUDIT.md`; key Qwen3.5 `norm1000`, Windows UIA/SendInput, safety, and overlay gaps documented |
-| **Phase 2** | Architecture & Repository Design | 🔄 In Progress | Next up: `docs/ARCHITECTURE.md`, `pyproject.toml`, config schema, typed interfaces |
-| **Phase 3** | Core Modules (Brain, Voice, Overlay, Win32, Tray/CLI) | ⏳ Pending | — |
+| **Phase 2** | Architecture & Repository Design | ✅ Completed | Designed `docs/ARCHITECTURE.md`, `pyproject.toml`, config schema, typed models & interfaces |
+| **Phase 3** | Core Modules (Brain, Voice, Overlay, Win32, Tray/CLI) | 🔄 In Progress | Implementing Brain, Win32, Voice, Overlay, UI, and CLI subsystems |
 | **Phase 4** | Real Sandbox Testing, Live Models, Headless Qt GUI & E2E Sims | ⏳ Pending | — |
 | **Phase 5** | Single All-in-One Windows Installer (`SightlineSetup.exe`) | ⏳ Pending | PyInstaller + Inno Setup + PowerShell runtime bootstrapper |
 | **Phase 6** | Real Windows CI Build & Verification (`windows-latest`) | ⏳ Pending | Native Windows tests + `SightlineSetup.exe` Actions artifact |
