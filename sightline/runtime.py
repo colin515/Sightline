@@ -80,6 +80,22 @@ class DesktopRuntime:
             return
         self._started = True
         self._thread.start()
+        self.preload_local_stt_if_present()
+
+    def preload_local_stt_if_present(self) -> bool:
+        """Lazily warm CPU Parakeet ONNX weights in background ONLY if already installed locally."""
+        local_dir = self.config.voice.models_dir / "parakeet-tdt-0.6b-v3"
+        if not local_dir.exists() or not any(local_dir.glob("*.onnx")):
+            return False
+
+        def _load() -> None:
+            try:
+                self.stt.load()
+            except Exception:
+                logger.debug("Background STT preload skipped", exc_info=True)
+
+        threading.Thread(target=_load, name="sightline-stt-preload", daemon=True).start()
+        return True
 
     def _run_loop(self) -> None:
         asyncio.set_event_loop(self._loop)

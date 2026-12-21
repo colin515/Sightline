@@ -78,6 +78,7 @@ def _launch_desktop_app(config: SightlineConfig) -> int:
 
     bridge = QtDirectOverlayBridge(overlay)
     runtime = DesktopRuntime(config=config, overlay=bridge)
+    overlay._on_stop_clicked = lambda: runtime.trigger_kill("STOPPED (Overlay Pill)")
     runtime.start()
 
     class _PaletteBus(QObject):

@@ -55,6 +55,21 @@ def redact_sensitive_text(text: str) -> str:
     return out
 
 
+_MULTI_STEP_RE = re.compile(
+    r"(?:\band\s+then\b|\bthen\b|\bafter\s+that\b|\bstep\s+by\s+step\b|"
+    r"\bfirst\b.{3,80}\bthen\b|\bund\s+dann\b|\bdanach\b|;)",
+    re.IGNORECASE,
+)
+
+
+def is_complex_multi_step_goal(goal: str) -> bool:
+    """Return True when a user goal explicitly asks for a complex multi-step chain."""
+    clean = goal.strip()
+    if len(clean) >= 140:
+        return True
+    return bool(_MULTI_STEP_RE.search(clean))
+
+
 def build_system_prompt(mode: OperationMode, coord_space: CoordinateSpace) -> str:
     """Construct a crisp, token-efficient system prompt engineered specifically for qwen3.5:9b."""
     grid_desc = (
@@ -562,7 +577,7 @@ class AgentLoop:
         action_history: list[str] = []
         feedback_notes: list[str] = []
         turn_records: list[TurnRecord] = []
-        enable_thinking = False
+        enable_thinking = is_complex_multi_step_goal(goal)
         consecutive_noops = 0
 
         for turn_idx in range(self.config.safety.max_turns):

@@ -558,7 +558,12 @@ class SightlineOverlayWindow(QWidget):
     def _paint_status_pill(self, painter: QPainter, bounds: Rect) -> None:
         dot_color = QColor(STATE_COLORS.get(self._status_state, "#64748B"))
         mode_tag = self._status_mode.upper().replace("_", "-")
-        label = f"{mode_tag}  •  {self._status_text or self._status_state.value.title()}"
+        active_hint = (
+            "  [Esc×2]"
+            if self._status_state in (OverlayState.LISTENING, OverlayState.THINKING, OverlayState.ACTING)
+            else ""
+        )
+        label = f"{mode_tag}  •  {self._status_text or self._status_state.value.title()}{active_hint}"
         font = QFont("Segoe UI", 9, QFont.Weight.DemiBold)
         painter.setFont(font)
         fm = QFontMetrics(font)
