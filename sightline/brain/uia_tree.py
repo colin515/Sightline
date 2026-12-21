@@ -345,7 +345,7 @@ class WindowsUIAProvider:
                         supports_select = False
                         if role in INTERACTIVE_ROLES:
                             try:
-                                vpat = ctrl.GetValuePattern()  # type: ignore[attr-defined]
+                                vpat = ctrl.GetPattern(auto.PatternId.ValuePattern)  # type: ignore[attr-defined]
                                 if vpat is not None:
                                     supports_value = not bool(vpat.IsReadOnly)
                                     if not is_pw:
@@ -353,15 +353,15 @@ class WindowsUIAProvider:
                             except Exception:
                                 pass
                             try:
-                                supports_invoke = ctrl.GetInvokePattern() is not None  # type: ignore[attr-defined]
+                                supports_invoke = ctrl.GetPattern(auto.PatternId.InvokePattern) is not None  # type: ignore[attr-defined]
                             except Exception:
                                 pass
                             try:
-                                supports_toggle = ctrl.GetTogglePattern() is not None  # type: ignore[attr-defined]
+                                supports_toggle = ctrl.GetPattern(auto.PatternId.TogglePattern) is not None  # type: ignore[attr-defined]
                             except Exception:
                                 pass
                             try:
-                                supports_select = ctrl.GetSelectionItemPattern() is not None  # type: ignore[attr-defined]
+                                supports_select = ctrl.GetPattern(auto.PatternId.SelectionItemPattern) is not None  # type: ignore[attr-defined]
                             except Exception:
                                 pass
 

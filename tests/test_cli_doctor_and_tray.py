@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -21,16 +20,6 @@ from sightline.ui.tray import (
     build_sightline_icon,
     export_icon_png,
 )
-
-
-@pytest.fixture(scope="module")
-def qt_app() -> QApplication:
-    if not os.environ.get("DISPLAY") and not os.environ.get("QT_QPA_PLATFORM"):
-        os.environ["QT_QPA_PLATFORM"] = "offscreen"
-    existing = QApplication.instance()
-    if isinstance(existing, QApplication):
-        return existing
-    return QApplication(["sightline-ui-test"])
 
 
 def test_config_save_and_load_roundtrip(tmp_path: Path) -> None:
@@ -85,8 +74,15 @@ def test_tray_icon_onboarding_settings_and_guide_demo(qt_app: QApplication, tmp_
     dlg = OnboardingDoctorDialog(cfg, on_test_guide=tray.trigger_guide_demo)
     assert "Sightline" in dlg.windowTitle()
     dlg.close()
+    dlg.deleteLater()
 
     sdlg = SettingsDialog(cfg)
     assert sdlg.model_edit.text() == "qwen3.5:9b"
     sdlg.close()
+    sdlg.deleteLater()
+
+    tray.tray.hide()
+    tray.tray.deleteLater()
     overlay.close()
+    overlay.deleteLater()
+    qt_app.processEvents()

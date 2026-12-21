@@ -529,22 +529,22 @@ class Win32InputDriver:
             if ctrl is None:
                 return False
             if element.supports_invoke:
-                pat = ctrl.GetInvokePattern()
+                pat = ctrl.GetPattern(auto.PatternId.InvokePattern)
                 if pat is not None:
                     pat.Invoke()
                     return True
             if element.supports_toggle:
-                pat = ctrl.GetTogglePattern()
+                pat = ctrl.GetPattern(auto.PatternId.TogglePattern)
                 if pat is not None:
                     pat.Toggle()
                     return True
             if element.supports_select:
-                pat = ctrl.GetSelectionItemPattern()
+                pat = ctrl.GetPattern(auto.PatternId.SelectionItemPattern)
                 if pat is not None:
                     pat.Select()
                     return True
             # Fallback: LegacyIAccessible default action
-            legacy = ctrl.GetLegacyIAccessiblePattern()
+            legacy = ctrl.GetPattern(auto.PatternId.LegacyIAccessiblePattern)
             if legacy is not None:
                 legacy.DoDefaultAction()
                 return True
@@ -567,7 +567,7 @@ class Win32InputDriver:
             ctrl = auto.ControlFromPoint(element.rect.center_x, element.rect.center_y)
             if ctrl is None:
                 return False
-            pat = ctrl.GetValuePattern()
+            pat = ctrl.GetPattern(auto.PatternId.ValuePattern)
             if pat is not None and not pat.IsReadOnly:
                 pat.SetValue(text)
                 if submit:

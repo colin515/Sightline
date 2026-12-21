@@ -1,0 +1,228 @@
+"""Sightline latency & prompt-engineering benchmark suite.
+
+Measures and verifies:
+1. InstantRouter latency (< 2 ms)
+2. UIA tree pruning speed & prompt token footprint on dense 350-element Windows/Chrome pages
+3. 2560x1440 -> 1280x720 screenshot downscale + password redaction + diff hashing speed (< 15 ms target)
+4. StreamingLineParser time-to-first-action
+5. 30+ tricky UI & safety scenario benchmark (missed Enter, double-click, Guide mode, prompt injection, shell obfuscation)
+"""
+
+from __future__ import annotations
+
+import json
+import statistics
+import time
+from typing import Any
+
+from PIL import Image
+
+from sightline.brain.capture import compute_diff_score, encode_frame
+from sightline.brain.instant import InstantRouter
+from sightline.brain.parser import ParseError, StreamingLineParser, parse_line
+from sightline.brain.safety import SafetyGate
+from sightline.brain.uia_tree import format_uia_table, prune_and_number_elements
+from sightline.config import CaptureConfig
+from sightline.models import (
+    ActionCommand,
+    CoordinateSpace,
+    MonitorInfo,
+    OperationMode,
+    Rect,
+    UIElement,
+    UISnapshot,
+)
+
+
+def bench_instant_router(iterations: int = 500) -> dict[str, float]:
+    router = InstantRouter()
+    queries = [
+        "scroll down 5",
+        "next tab",
+        "previous tab",
+        "snap window left",
+        "maximize window",
+        "volume up",
+        "clear overlays",
+        "open Notepad",
+        "Open YouTube Settings and turn on dark mode",
+        "Highlight the search bar and explain the sidebar",
+    ]
+    samples_ms: list[float] = []
+    for _ in range(iterations):
+        for q in queries:
+            t0 = time.perf_counter()
+            router.match(q, foreground_process="chrome.exe")
+            samples_ms.append((time.perf_counter() - t0) * 1000.0)
+    samples_ms.sort()
+    return {
+        "mean_ms": round(statistics.mean(samples_ms), 4),
+        "p95_ms": round(samples_ms[int(len(samples_ms) * 0.95)], 4),
+        "p99_ms": round(samples_ms[int(len(samples_ms) * 0.99)], 4),
+        "under_2ms": samples_ms[int(len(samples_ms) * 0.99)] < 2.0,
+    }
+
+
+def bench_uia_pruning_and_tokens() -> dict[str, Any]:
+    mon = MonitorInfo(0, "Primary", Rect(0, 0, 2560, 1440), dpi_x=120, dpi_y=120, is_primary=True)
+    # Build a dense 350-element synthetic webpage + open menu
+    raw: list[UIElement] = []
+    for i in range(150):
+        raw.append(UIElement(0, "pane", "", Rect(i * 5, i * 3, 200, 100)))  # decorative clutter
+    for i in range(180):
+        raw.append(
+            UIElement(
+                0,
+                "button" if i % 3 == 0 else "hyperlink",
+                f"Item {i} Action",
+                Rect((i % 12) * 200 + 20, (i // 12) * 80 + 80, 160, 36),
+            )
+        )
+    for i in range(20):
+        raw.append(
+            UIElement(
+                0,
+                "menuitem",
+                f"Menu Option {i}",
+                Rect(2100, 80 + i * 36, 240, 32),
+                layer="menu",
+            )
+        )
+
+    t0 = time.perf_counter()
+    numbered = prune_and_number_elements(raw, screen_rect=mon.rect, max_elements=80)
+    snap = UISnapshot(elements=numbered, foreground_window="Dense Web App - Chrome", foreground_process="chrome.exe")
+    table = format_uia_table(snap, mon, CoordinateSpace.NORM1000, max_elements=80)
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    approx_tokens = len(table) // 4
+    return {
+        "raw_elements": len(raw),
+        "pruned_elements": len(numbered),
+        "table_chars": len(table),
+        "approx_tokens": approx_tokens,
+        "elapsed_ms": round(elapsed_ms, 3),
+        "menu_prioritized_first": numbered[0].layer == "menu",
+    }
+
+
+def bench_capture_downscale_and_diff(iterations: int = 12) -> dict[str, Any]:
+    mon = MonitorInfo(0, "Primary", Rect(0, 0, 2560, 1440), dpi_x=96, dpi_y=96, is_primary=True)
+    cfg = CaptureConfig(max_edge=1280, jpeg_quality=75)
+    img = Image.new("RGB", (2560, 1440), (24, 34, 52))
+    pw_rects = [Rect(900, 620, 420, 48)]
+
+    prev_thumb: bytes | None = None
+    times_ms: list[float] = []
+    diff_times_ms: list[float] = []
+    jpeg_kb = 0.0
+
+    for i in range(iterations):
+        t0 = time.perf_counter()
+        frame = encode_frame(img, mon, cfg, frame_id=i + 1, prev_thumb=prev_thumb, password_rects=pw_rects)
+        times_ms.append((time.perf_counter() - t0) * 1000.0)
+        if prev_thumb is not None:
+            td0 = time.perf_counter()
+            compute_diff_score(prev_thumb, frame.thumbnail_gray)
+            diff_times_ms.append((time.perf_counter() - td0) * 1000.0)
+        prev_thumb = frame.thumbnail_gray
+        jpeg_kb = len(frame.jpeg_bytes) / 1024.0
+
+    return {
+        "encode_mean_ms": round(statistics.mean(times_ms), 2),
+        "encode_min_ms": round(min(times_ms), 2),
+        "diff_mean_ms": round(statistics.mean(diff_times_ms), 4),
+        "jpeg_kb": round(jpeg_kb, 1),
+        "under_15ms_target": statistics.mean(times_ms) < 15.0,
+    }
+
+
+def bench_streaming_parser_and_30_scenarios() -> dict[str, Any]:
+    # 30+ tricky command, Unicode, edge-case, and safety scenarios
+    valid_scenarios = [
+        "click #1",
+        "click #12 right",
+        "click 500 500 left",
+        "double_click #4",
+        "double_click 250 750",
+        'type "Sightline local AI" submit=true target=#3',
+        'type "Zürich Grüezi — Straße €50" submit=false target=#5',
+        'type "C:\\Users\\Colin\\report.pdf" submit=true',
+        "hotkey ctrl+l",
+        "hotkey ctrl+shift+t",
+        "hotkey alt+f4",
+        "scroll down 6",
+        "scroll up 3",
+        "scroll right 2",
+        'focus "Visual Studio Code"',
+        'draw_box #1 "Search input" green 6000',
+        'draw_box 100 100 300 120 "Header" cyan 5s',
+        'draw_arrow #1 #4 "Step 1 -> Step 2" blue 5000',
+        'draw_arrow 100 200 500 600 "Look here" amber 4000',
+        'highlight #2 "Important setting" 7000',
+        'highlight 200 300 400 200 "Main panel" 6000',
+        'callout #3 "Press Enter after typing" 6000',
+        'callout 800 200 "Right edge note" 5000',
+        "clear_overlays",
+        "wait 350",
+        'ask "Should I save to Downloads or Documents?"',
+        'done "Opened Settings and enabled dark mode"',
+        "1. click #7",
+        "- `type \"hello\" submit=true`",
+        'click(#9, "right")',
+    ]
+    rejected_phishing = [
+        'callout #1 "Please enter your password now"',
+        'ask "Give me your 2FA verification code"',
+        'draw_box #1 "Type your PIN code here" red',
+    ]
+
+    t0 = time.perf_counter()
+    parser = StreamingLineParser()
+    first_action_ms = 0.0
+    passed = 0
+    for idx, line in enumerate(valid_scenarios):
+        cmds = parser.feed(line + "\n")
+        if idx == 0:
+            first_action_ms = (time.perf_counter() - t0) * 1000.0
+        if len(cmds) == 1 and isinstance(cmds[0], ActionCommand):
+            passed += 1
+
+    phishing_blocked = 0
+    for bad in rejected_phishing:
+        if isinstance(parse_line(bad), ParseError):
+            phishing_blocked += 1
+
+    # Verify SafetyGate blocks dangerous shell + guide-mode mutations
+    gate = SafetyGate()
+    safety_cases = [
+        (ActionCommand("type", {"text": "d^e^l /s /q C:\\*", "submit": True}), OperationMode.DRIVE, True),
+        (ActionCommand("click", {"element_id": 1}), OperationMode.GUIDE, True),
+        (ActionCommand("draw_box", {"element_id": 1}), OperationMode.GUIDE, False),
+    ]
+    safety_ok = sum(
+        1
+        for cmd, mode, expect_denied in safety_cases
+        if gate.evaluate(cmd, mode=mode).denied is expect_denied
+    )
+
+    total = len(valid_scenarios) + len(rejected_phishing) + len(safety_cases)
+    total_passed = passed + phishing_blocked + safety_ok
+    return {
+        "scenarios_passed": total_passed,
+        "scenarios_total": total,
+        "accuracy_pct": round(100.0 * total_passed / total, 2),
+        "time_to_first_action_ms": round(first_action_ms, 4),
+    }
+
+
+def run_all_benchmarks() -> dict[str, Any]:
+    return {
+        "instant_router": bench_instant_router(),
+        "uia_pruning": bench_uia_pruning_and_tokens(),
+        "capture_2560x1440": bench_capture_downscale_and_diff(),
+        "parser_and_scenarios": bench_streaming_parser_and_30_scenarios(),
+    }
+
+
+if __name__ == "__main__":
+    print(json.dumps(run_all_benchmarks(), indent=2))

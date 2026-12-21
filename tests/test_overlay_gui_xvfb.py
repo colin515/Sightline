@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import time
 from pathlib import Path
 
@@ -15,16 +14,6 @@ from PySide6.QtWidgets import QApplication, QPushButton, QVBoxLayout, QWidget
 from sightline.models import OverlayState, Rect
 from sightline.overlay.overlay_app import SightlineOverlayWindow
 from sightline.overlay.protocol import OverlayIPCClient, OverlayIPCServer
-
-
-@pytest.fixture(scope="module")
-def qt_app() -> QApplication:
-    if not os.environ.get("DISPLAY") and not os.environ.get("QT_QPA_PLATFORM"):
-        os.environ["QT_QPA_PLATFORM"] = "offscreen"
-    existing = QApplication.instance()
-    if isinstance(existing, QApplication):
-        return existing
-    return QApplication(["sightline-test"])
 
 
 def _has_colored_pixels(img: Image.Image, rect: Rect, min_alpha: int = 80) -> int:

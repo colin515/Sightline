@@ -124,6 +124,14 @@ class OnboardingDoctorDialog(QDialog):
     def refresh_diagnostics(self) -> None:
         self.diag_output.setPlainText("Checking GPU, VRAM env vars, Ollama, Parakeet STT, and DPI…")
         try:
+            try:
+                asyncio.get_running_loop()
+                has_running_loop = True
+            except RuntimeError:
+                has_running_loop = False
+            if has_running_loop:
+                self.diag_output.setPlainText("Diagnostics deferred while async event loop is active.")
+                return
             report = asyncio.run(run_doctor(self.config, offline=False))
             self.diag_output.setPlainText(format_doctor_report(report))
         except Exception as exc:
