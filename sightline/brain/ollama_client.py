@@ -1,0 +1,245 @@
+"""Native local Ollama async client tuned for qwen3.5:9b inside 8 GB VRAM."""
+
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import os
+import time
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+
+from sightline.config import OllamaConfig
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(slots=True)
+class StreamStats:
+    """Timing and token usage telemetry for the most recent Ollama streaming call."""
+
+    first_token_ms: float = 0.0
+    total_ms: float = 0.0
+    eval_count: int = 0
+    prompt_eval_count: int = 0
+    truncated: bool = False
+    thinking_enabled: bool = False
+
+
+class OllamaError(RuntimeError):
+    """Raised when local Ollama returns an unrecoverable API or transport error."""
+
+
+class OllamaClient:
+    """100% local Ollama client for `qwen3.5:9b` using native `/api/chat`, `/api/tags`, and `/api/ps`.
+
+    Key engineering features:
+    - Uses `trust_env=False` so corporate/system HTTP proxies never intercept 127.0.0.1.
+    - Supports native `think: false` (fast single-step grounding) and `think: true` (recovery).
+    - Handles Ollama's occasional Qwen XML tool-call parser glitch with an automatic clean retry.
+    - Exposes `/api/ps` VRAM residency checks (`size_vram` vs `size`) for RTX 3060 Ti 8 GB safety.
+    - Provides non-blocking `warm_up()` called speculatively the moment push-to-talk begins.
+    """
+
+    def __init__(self, config: OllamaConfig | None = None) -> None:
+        self.config = config or OllamaConfig()
+        self.last_stats = StreamStats()
+        self._client: httpx.AsyncClient | None = None
+
+    def _get_client(self) -> httpx.AsyncClient:
+        if self._client is None or self._client.is_closed:
+            timeout = httpx.Timeout(
+                connect=self.config.connect_timeout_s,
+                read=self.config.timeout_s,
+                write=30.0,
+                pool=10.0,
+            )
+            self._client = httpx.AsyncClient(
+                base_url=self.config.base_url.rstrip("/"),
+                timeout=timeout,
+                trust_env=False,
+            )
+        return self._client
+
+    async def aclose(self) -> None:
+        if self._client is not None and not self._client.is_closed:
+            await self._client.aclose()
+            self._client = None
+
+    async def warm_up(self) -> bool:
+        """Speculatively load `qwen3.5:9b` into VRAM while user is speaking (zero token generation)."""
+        client = self._get_client()
+        payload = {
+            "model": self.config.model,
+            "messages": [],
+            "keep_alive": self.config.keep_alive,
+            "stream": False,
+        }
+        try:
+            resp = await client.post("/api/chat", json=payload, timeout=15.0)
+            return resp.status_code == 200
+        except Exception as exc:
+            logger.debug("Speculative Ollama warm-up skipped: %s", exc)
+            return False
+
+    async def stream_chat(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        image_jpeg: bytes | None = None,
+        enable_thinking: bool = False,
+        temperature: float | None = None,
+    ) -> AsyncIterator[str]:
+        """Stream response text deltas from Ollama `/api/chat` with `think` control."""
+        client = self._get_client()
+        user_msg: dict[str, Any] = {"role": "user", "content": user_prompt}
+        if image_jpeg:
+            user_msg["images"] = [base64.b64encode(image_jpeg).decode("ascii")]
+
+        temp = (
+            temperature
+            if temperature is not None
+            else (self.config.recovery_temperature if enable_thinking else self.config.temperature)
+        )
+        payload: dict[str, Any] = {
+            "model": self.config.model,
+            "stream": True,
+            "think": enable_thinking,
+            "keep_alive": self.config.keep_alive,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                user_msg,
+            ],
+            "options": {
+                "temperature": temp,
+                "num_ctx": self.config.num_ctx,
+                "num_predict": self.config.num_predict,
+            },
+        }
+
+        stats = StreamStats(thinking_enabled=enable_thinking)
+        self.last_stats = stats
+        t0 = time.perf_counter()
+
+        # Retry once on transient Ollama XML tool-call glitch if no tokens were yielded yet
+        for attempt in range(2):
+            yielded_any = False
+            try:
+                async with client.stream("POST", "/api/chat", json=payload) as resp:
+                    if resp.status_code != 200:
+                        body = (await resp.aread()).decode("utf-8", errors="replace")[:400]
+                        if (
+                            attempt == 0
+                            and not yielded_any
+                            and ("xml" in body.lower() or "tool call" in body.lower())
+                        ):
+                            logger.warning("Retrying Ollama call after XML parser glitch: %s", body)
+                            continue
+                        raise OllamaError(f"Ollama HTTP {resp.status_code}: {body}")
+
+                    async for raw_line in resp.aiter_lines():
+                        if not raw_line.strip():
+                            continue
+                        try:
+                            chunk = json.loads(raw_line)
+                        except json.JSONDecodeError:
+                            continue
+
+                        if chunk.get("error"):
+                            err = str(chunk["error"])
+                            if (
+                                attempt == 0
+                                and not yielded_any
+                                and ("xml" in err.lower() or "tool call" in err.lower())
+                            ):
+                                logger.warning("Retrying after stream XML error: %s", err)
+                                break
+                            raise OllamaError(f"Ollama error: {err}")
+
+                        msg = chunk.get("message") or {}
+                        delta = msg.get("content") or ""
+                        if delta:
+                            if not yielded_any:
+                                stats.first_token_ms = (time.perf_counter() - t0) * 1000.0
+                                yielded_any = True
+                            yield delta
+
+                        if chunk.get("done"):
+                            stats.total_ms = (time.perf_counter() - t0) * 1000.0
+                            stats.eval_count = int(chunk.get("eval_count") or 0)
+                            stats.prompt_eval_count = int(chunk.get("prompt_eval_count") or 0)
+                            stats.truncated = chunk.get("done_reason") == "length"
+                            return
+                    else:
+                        stats.total_ms = (time.perf_counter() - t0) * 1000.0
+                        return
+            except httpx.HTTPError as exc:
+                if attempt == 0 and not yielded_any:
+                    logger.warning("Transient Ollama HTTP error, retrying once: %s", exc)
+                    continue
+                raise OllamaError(
+                    f"Cannot reach local Ollama at {self.config.base_url}: {exc}"
+                ) from exc
+
+    async def health(self) -> dict[str, Any]:
+        """Inspect Ollama reachability, installed models, VRAM residency (`/api/ps`), and env vars."""
+        client = self._get_client()
+        info: dict[str, Any] = {
+            "reachable": False,
+            "base_url": self.config.base_url,
+            "configured_model": self.config.model,
+            "model_installed": False,
+            "installed_models": [],
+            "loaded_models": [],
+            "vram_fully_resident": None,
+            "vram_bytes": 0,
+            "total_bytes": 0,
+            "env": {
+                "OLLAMA_KV_CACHE_TYPE": os.environ.get("OLLAMA_KV_CACHE_TYPE", ""),
+                "OLLAMA_NUM_PARALLEL": os.environ.get("OLLAMA_NUM_PARALLEL", ""),
+                "OLLAMA_MAX_LOADED_MODELS": os.environ.get("OLLAMA_MAX_LOADED_MODELS", ""),
+            },
+        }
+        try:
+            tags_resp = await client.get("/api/tags", timeout=5.0)
+            if tags_resp.status_code != 200:
+                return info
+            info["reachable"] = True
+            tags_data = tags_resp.json()
+            models = [m.get("name", "") for m in tags_data.get("models", []) if m.get("name")]
+            info["installed_models"] = models
+            target = self.config.model.lower()
+            info["model_installed"] = any(
+                m.lower() == target or m.lower().startswith(target + ":") or target.split(":")[0] == m.lower().split(":")[0] and target == m.lower()
+                for m in models
+            )
+            if not info["model_installed"] and ":" not in target:
+                info["model_installed"] = any(
+                    m.lower().split(":")[0] == target for m in models
+                )
+
+            ps_resp = await client.get("/api/ps", timeout=5.0)
+            if ps_resp.status_code == 200:
+                ps_models = ps_resp.json().get("models", [])
+                info["loaded_models"] = [
+                    {
+                        "name": m.get("name", ""),
+                        "size": int(m.get("size") or 0),
+                        "size_vram": int(m.get("size_vram") or 0),
+                    }
+                    for m in ps_models
+                ]
+                for m in info["loaded_models"]:
+                    if m["name"].lower().startswith(target.split(":")[0]):
+                        info["total_bytes"] = m["size"]
+                        info["vram_bytes"] = m["size_vram"]
+                        if m["size"] > 0:
+                            info["vram_fully_resident"] = m["size_vram"] >= int(m["size"] * 0.98)
+                        break
+        except Exception as exc:
+            info["error"] = str(exc)
+        return info
