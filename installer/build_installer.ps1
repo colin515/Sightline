@@ -56,7 +56,10 @@ try {
         throw "Expected installer not found at $setupExe"
     }
     $sizeMb = [math]::Round((Get-Item $setupExe).Length / 1MB, 1)
-    Write-Host "SUCCESS: Built $setupExe (${sizeMb} MB)" -ForegroundColor Green
+    $hash = (Get-FileHash $setupExe -Algorithm SHA256).Hash
+    $sumsPath = Join-Path $RepoRoot "installer\output\SHA256SUMS.txt"
+    "$hash  SightlineSetup.exe" | Out-File -FilePath $sumsPath -Encoding ascii -NoNewline
+    Write-Host "SUCCESS: Built $setupExe (${sizeMb} MB) | SHA256: $hash" -ForegroundColor Green
 } finally {
     Pop-Location
 }
