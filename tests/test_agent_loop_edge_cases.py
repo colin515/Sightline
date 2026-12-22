@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import types
 from collections.abc import AsyncIterator
+from typing import Any
 
 import pytest
 
@@ -115,3 +116,44 @@ async def test_agent_loop_instant_stop_llm_error_and_stuck_breaker() -> None:
     res_stuck = await agent_stuck.run("Do something unclear", mode=OperationMode.DRIVE)
     assert res_stuck.status == "stuck"
     assert res_stuck.turns == 2
+
+
+@pytest.mark.asyncio
+async def test_instant_skips_capture_and_turn_zero_reuses_uia_snapshot() -> None:
+    desk = SimulatedDesktop(window_title="Browser", process_name="chrome.exe")
+    desk.widgets = [SimWidget(1, "button", "Search", Rect(100, 100, 120, 40))]
+    counts = {"uia": 0, "cap": 0}
+    orig_snap = desk.snapshot
+    orig_cap = desk.capture
+
+    def _counted_snap(max_elements: int = 120) -> Any:
+        counts["uia"] += 1
+        return orig_snap(max_elements=max_elements)
+
+    def _counted_cap(monitor_index: int = 0, password_rects: list[Rect] | None = None) -> Any:
+        counts["cap"] += 1
+        return orig_cap(monitor_index=monitor_index, password_rects=password_rects)
+
+    desk.snapshot = _counted_snap  # type: ignore[method-assign]
+    desk.capture = _counted_cap  # type: ignore[method-assign]
+
+    cfg = SightlineConfig(telemetry_enabled=False)
+    llm = ScriptedLLMClient(['draw_box #1 "Search" green 4000\ndone "Done"\n'])
+    agent = AgentLoop(cfg, llm, desk, desk, desk, NullOverlayBridge())
+
+    # 1. Instant command: 1 UIA snapshot, ZERO screen captures!
+    res_inst = await agent.run("scroll down 5", mode=OperationMode.DRIVE)
+    assert res_inst.status == "done"
+    assert res_inst.used_instant_router is True
+    assert counts["uia"] == 1
+    assert counts["cap"] == 0
+
+    # 2. 1-turn VLM Guide command: reuses initial UIA snapshot on turn 0 (1 UIA walk, NOT 2!)
+    counts["uia"] = 0
+    counts["cap"] = 0
+    res_vlm = await agent.run("Highlight search", mode=OperationMode.GUIDE)
+    assert res_vlm.status == "done"
+    assert res_vlm.turns == 1
+    assert counts["uia"] == 1
+    assert counts["cap"] == 1
+

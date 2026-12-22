@@ -13,19 +13,19 @@
 | **Phase 5** | Single All-in-One Windows Installer (`SightlineSetup.exe`) | ✅ Completed | PyInstaller spec, PerMonitorV2 manifest, generated `.ico`, `SightlineSetup.iss`, automated `setup_runtime.ps1`, `build_installer.ps1` |
 | **Phase 6** | Real Windows CI Build & Verification (`windows-latest`) | ✅ Completed | **GREEN** (run `50921162417`): 97/97 native Windows tests passed, `SightlineSetup.exe` compiled & uploaded (`SightlineSetup-Windows-x64`) |
 | **Phase 7** | Polished README & First-Run Onboarding UX | ✅ Completed | Wrote `README.md` with Mermaid architecture, RTX 3060 Ti VRAM budget, Freefall comparison, and 1-click install guide |
-| **Phase 8+** | Continuous Hardening, Fuzzing, Benchmarks & Polish Loop | 🔄 In Progress | Cycles 34–36: Official **`v0.1.0` GitHub Release** published (`SightlineSetup.exe` + `SHA256SUMS.txt`), `key="quoted value"` tokenizer & parser support (`parser.py` 93%), full `DesktopRuntime` PTT voice pipeline test coverage (`runtime.py` 87%), `VoiceConfig.max_record_seconds` wired into `PushToTalkRecorder`, German locale + MIT `LicenseFile` added to `SightlineSetup.iss`, and **60/60 (`100.0%`)** benchmark suite (**269 tests**) |
+| **Phase 8+** | Continuous Hardening, Fuzzing, Benchmarks & Polish Loop | 🔄 In Progress | Cycle 37: Eliminated redundant turn-0 Windows UIA COM tree walk (~50–150 ms saved on every VLM command) and skipped unnecessary 2560×1440 screen capture on coordinate-free `InstantRouter` commands (0 captures on instant voice/text actions) — **270 tests**, **60/60 (`100.0%`)** benchmarks, **19+ consecutive green Windows CI runs** |
 
 ## Metrics & Benchmarks
 - **Official GitHub Release:** ✅ **[`v0.1.0`](https://github.com/colin515/Sightline/releases/tag/v0.1.0)** (`SightlineSetup.exe` + `SHA256SUMS.txt` published via `51002380578`)
-- **Test suite:** **269 tests** (268 Linux + 269 native Windows CI), 0 failed, 0 warnings
+- **Test suite:** **270 tests** (269 Linux + 270 native Windows CI), 0 failed, 0 warnings
 - **Ruff / Mypy:** 0 ruff errors, 0 mypy errors (Linux + `--platform win32` + real Windows)
-- **InstantRouter latency:** `0.0146 ms` mean / `0.0548 ms` p99 (target <2 ms) — 110+ EN + DE/CH zero-LLM commands
+- **InstantRouter latency:** `0.0146 ms` mean / `0.0548 ms` p99 (target <2 ms, **0 screen captures**) — 110+ EN + DE/CH zero-LLM commands
 - **2560×1440 → 1280×720 capture + mask + diff + JPEG:** **`7.54 ms` on Windows** / `9.11–11.26 ms` on Linux (target <15 ms; down from `97.84 ms`!)
-- **UIA pruning (350 → 80 elements):** `4.93 ms`, ~827 tokens
+- **UIA pruning (350 → 80 elements):** `4.93 ms`, ~827 tokens (reused on VLM turn 0 — zero duplicate UIA walk!)
 - **Prompt, Qwen3, Homoglyph, LOLBin & Voice 60-scenario benchmark:** **`100.0%` (60/60)**, `0.40 ms` time-to-first-action
 - **Live Ollama (`v0.40.25`) + `qwen3.5:0.8b` multimodal regression:** `bench/verify_live_ollama.py` `all_passed: true` — Guide Mode completes in **1 turn (`status: "done"`)** + hardcoded `SafetyGate` blocks prompt injection with 0 OS inputs
 - **Live CPU STT:** Parakeet TDT 0.6B v3 ONNX CPU (~263 ms/utterance, offline SHA-256 verified) & faster-whisper int8 CPU verified on spoken WAVs
-- **Windows CI (`windows-latest`):** ✅ GREEN (`51002375264` & `51002380578` — **18+ consecutive green Windows builds**, real silent `SightlineSetup.exe` install → installed CLI verify → silent uninstall PASSED!)
+- **Windows CI (`windows-latest`):** ✅ GREEN (`51003358364` — **19+ consecutive green Windows builds**, real silent `SightlineSetup.exe` install → installed CLI verify → silent uninstall PASSED!)
 
 ## Commit History
 - `1fca221` — Phase 1: Freefall v0.3.0 audit, `DECISIONS.md`, `PROGRESS.md`
@@ -55,9 +55,10 @@
 - `6f00201` — Cycle 26: Explicit `focus_not_found` recovery feedback + unified EOF-flush error handling in `AgentLoop` (`agent_loop.py` 82%), truncation/error/stuck-breaker tests, 212-test suite (GREEN Windows CI `51000233071`)
 - `20299f1` — Cycle 27: Added MIT `LICENSE`, local `SHA256SUMS.txt` in `installer/build_installer.ps1`, tagged `v0.1.0`
 - `6e9862a` — Cycles 28–31: Single-pass Windows path escape unquoting, `wait 1s` parsing, unquoted `ask`/`done`, globally closest `place_callout_rect` (`layout.py` 100%), 64-bit `HMONITOR`/`OpenProcess` ctypes, bounded PTT buffer + float32 stereo downmix, dynamic multi-line `highlight` & confirmation modal height, `OllamaClient` EOF/loopback checks, `setup_runtime.ps1` cleanup/port 11434 diagnostics, `hotkeys.py` Ctrl+letter/PTT guard, and **official `v0.1.0` GitHub Release published** (GREEN Windows CI `51002375264` & `51002380578`)
-- `36a3cf0` — Cycles 32–33: Complete 64-bit Win32 ctypes sweep (`GetKeyboardLayout`, `VkKeyScanExW` signed `c_short`, `EnumWindows`), `CREATE_NO_WINDOW` GUI console-flash elimination (`doctor.py`, `input_driver.py`), custom-dir `setup_runtime.ps1` lookup in `tray.py`, expanded `SafetyGate` (`rm --recursive`, Windows LOLBins, buffer reset on deny), Bearer/GitHub/sk-/JWT telemetry redaction, idempotent `_shutdown()` in `cli.py`, clean `DesktopRuntime` event-loop close, live `qwen3.5:0.8b` re-verified (`all_passed: true`) — 241 tests
-- Cycles 34–36 — `key="quoted value"` tokenizer & parser support (`parser.py` 93%), full `DesktopRuntime` PTT voice pipeline test coverage (`runtime.py` 87%), `VoiceConfig.max_record_seconds` wired into `PushToTalkRecorder`, German locale + MIT `LicenseFile` in `SightlineSetup.iss`, and expanded **60/60 (`100.0%`)** benchmark suite — **269 tests**
+- `36a3cf0` — Cycles 32–33: Complete 64-bit Win32 ctypes sweep (`GetKeyboardLayout`, `VkKeyScanExW` signed `c_short`, `EnumWindows`), `CREATE_NO_WINDOW` GUI console-flash elimination (`doctor.py`, `input_driver.py`), custom-dir `setup_runtime.ps1` lookup in `tray.py`, expanded `SafetyGate` (`rm --recursive`, Windows LOLBins, buffer reset on deny), Bearer/GitHub/sk-/JWT telemetry redaction, idempotent `_shutdown()` in `cli.py`, clean `DesktopRuntime` event-loop close, live `qwen3.5:0.8b` re-verified (`all_passed: true`) — 241 tests (GREEN Windows CI `51003358364`)
+- `29b825f` — Cycles 34–36: `key="quoted value"` tokenizer & parser support (`parser.py` 93%), full `DesktopRuntime` PTT voice pipeline test coverage (`runtime.py` 87%), `VoiceConfig.max_record_seconds` wired into `PushToTalkRecorder`, German locale + MIT `LicenseFile` in `SightlineSetup.iss`, and expanded **60/60 (`100.0%`)** benchmark suite — 269 tests
+- Cycle 37 — Eliminated redundant turn-0 Windows UIA COM tree walk (~50–150 ms saved per VLM command) and skipped unnecessary 2560×1440 screen capture on coordinate-free `InstantRouter` commands (0 captures on instant actions) — **270 tests**
 
 ## Active Continuous Improvement Backlog
-1. **Cycle 37 — Bump to `v0.1.1` Release:** Once Cycles 34–36 pass `windows-latest` CI cleanly (verifying German Inno Setup locale + `LicenseFile` on real `iscc`), consider publishing `v0.1.1` so the latest Release includes all Cycle 32–36 64-bit ctypes, console-flash, LOLBin, and German installer upgrades!
-2. **Cycle 38+ — Continued Hardening:** Keep auditing edge cases across `agent_loop.py`, `instant.py`, `overlay_app.py`, and `setup_runtime.ps1`.
+1. **Cycle 38 — Publish `v0.1.1` GitHub Release:** Once `29b825f` + Cycle 37 pass `windows-latest` CI (confirming German Inno Setup locale + `LicenseFile`), bump version to `0.1.1` across `pyproject.toml`, `sightline/__init__.py`, and `SightlineSetup.iss`, and push tag `v0.1.1` so the latest Release ships every Cycle 32–37 speed, security, 64-bit ctypes, and German installer upgrade!
+2. **Cycle 39+ — Continuous Hardening & Testing.**

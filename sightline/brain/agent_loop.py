@@ -286,15 +286,13 @@ class AgentLoop:
         self,
         cmd: ActionCommand,
         snapshot: UISnapshot,
-        frame: ScreenFrame,
+        frame: ScreenFrame | None,
     ) -> tuple[tuple[int, int] | None, UIElement | None, bool]:
         """Resolve `#id` (with live pre-click re-verification) or norm1000/pixel coordinates.
 
         Returns `(physical_point, element, is_stale)`. If an `#id` disappeared or was covered
         between snapshot and execution, `is_stale=True` prevents blind stale clicks.
         """
-        mapper = CoordinateMapper(frame.monitor, frame.model_width, frame.model_height)
-        space = CoordinateSpace(cmd.args.get("space", self.config.ollama.coordinate_space.value))
         el_id = cmd.args.get("element_id") or cmd.args.get("target_id")
         if el_id is not None:
             el = snapshot.by_id(int(el_id))
@@ -304,7 +302,9 @@ class AgentLoop:
             if refreshed is None:
                 return (None, None, True)
             return (refreshed.rect.center, refreshed, False)
-        if "x" in cmd.args and "y" in cmd.args:
+        if "x" in cmd.args and "y" in cmd.args and frame is not None:
+            mapper = CoordinateMapper(frame.monitor, frame.model_width, frame.model_height)
+            space = CoordinateSpace(cmd.args.get("space", self.config.ollama.coordinate_space.value))
             pt = mapper.to_physical(float(cmd.args["x"]), float(cmd.args["y"]), space)
             return (pt, None, False)
         return (None, None, False)
@@ -313,15 +313,15 @@ class AgentLoop:
         self,
         cmd: ActionCommand,
         snapshot: UISnapshot,
-        frame: ScreenFrame,
+        frame: ScreenFrame | None,
     ) -> Rect | None:
-        mapper = CoordinateMapper(frame.monitor, frame.model_width, frame.model_height)
-        space = CoordinateSpace(cmd.args.get("space", self.config.ollama.coordinate_space.value))
         el_id = cmd.args.get("element_id")
         if el_id is not None:
             el = snapshot.by_id(int(el_id))
             return el.rect if el else None
-        if all(k in cmd.args for k in ("x", "y", "w", "h")):
+        if all(k in cmd.args for k in ("x", "y", "w", "h")) and frame is not None:
+            mapper = CoordinateMapper(frame.monitor, frame.model_width, frame.model_height)
+            space = CoordinateSpace(cmd.args.get("space", self.config.ollama.coordinate_space.value))
             return mapper.rect_to_physical(
                 float(cmd.args["x"]),
                 float(cmd.args["y"]),
@@ -336,7 +336,7 @@ class AgentLoop:
         cmd: ActionCommand,
         mode: OperationMode,
         snapshot: UISnapshot,
-        frame: ScreenFrame,
+        frame: ScreenFrame | None,
     ) -> tuple[str, tuple[int, int] | None, UIElement | None]:
         """Execute a single validated ActionCommand through SafetyGate, returning (status, target_pt, target_el)."""
         target_pt, target_el, is_stale = self._resolve_point(cmd, snapshot, frame)
@@ -413,7 +413,6 @@ class AgentLoop:
             return ("ok", rect.center, target_el)
 
         if cmd.verb == "draw_arrow":
-            mapper = CoordinateMapper(frame.monitor, frame.model_width, frame.model_height)
             space = CoordinateSpace(cmd.args.get("space", self.config.ollama.coordinate_space.value))
             if "from_id" in cmd.args and "to_id" in cmd.args:
                 el_a = snapshot.by_id(int(cmd.args["from_id"]))
@@ -423,6 +422,9 @@ class AgentLoop:
                 x1, y1 = el_a.rect.center
                 x2, y2 = el_b.rect.center
             else:
+                if frame is None:
+                    return ("missing_element", None, None)
+                mapper = CoordinateMapper(frame.monitor, frame.model_width, frame.model_height)
                 x1, y1 = mapper.to_physical(float(cmd.args["x1"]), float(cmd.args["y1"]), space)
                 x2, y2 = mapper.to_physical(float(cmd.args["x2"]), float(cmd.args["y2"]), space)
             await self.overlay.draw_arrow(
@@ -561,7 +563,9 @@ class AgentLoop:
         self.verifier.reset()
 
         # 1. Fast path: deterministic zero-LLM InstantRouter (<1 ms)
+        t_uia0 = time.perf_counter()
         uia_snap = self.uia.snapshot()
+        initial_uia_ms = (time.perf_counter() - t_uia0) * 1000.0
         instant_cmds = self.instant.match(goal, foreground_process=uia_snap.foreground_process)
         if instant_cmds is not None:
             # Handle immediate stop signal
@@ -578,8 +582,13 @@ class AgentLoop:
                 self._write_telemetry(goal, res)
                 return res
 
-            frame = self.capturer.capture(
-                monitor_index=monitor_index, password_rects=uia_snap.password_rects()
+            needs_frame = any("x" in c.args or "x1" in c.args for c in instant_cmds)
+            frame = (
+                self.capturer.capture(
+                    monitor_index=monitor_index, password_rects=uia_snap.password_rects()
+                )
+                if needs_frame
+                else None
             )
             executed: list[str] = []
             for cmd in instant_cmds:
@@ -640,9 +649,13 @@ class AgentLoop:
                 "Thinking (deep)…" if enable_thinking else "Looking…",
             )
 
-            t_uia = time.perf_counter()
-            uia_before = self.uia.snapshot()
-            uia_ms = (time.perf_counter() - t_uia) * 1000.0
+            if turn_idx == 0:
+                uia_before = uia_snap
+                uia_ms = initial_uia_ms
+            else:
+                t_uia = time.perf_counter()
+                uia_before = self.uia.snapshot()
+                uia_ms = (time.perf_counter() - t_uia) * 1000.0
 
             t_cap = time.perf_counter()
             frame_before = self.capturer.capture(
