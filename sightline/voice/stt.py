@@ -314,11 +314,12 @@ class PushToTalkRecorder:
         self,
         config: VoiceConfig,
         on_start: Callable[[], None] | None = None,
-        max_record_seconds: float = 45.0,
+        max_record_seconds: float | None = None,
     ) -> None:
         self.config = config
         self._on_start = on_start
-        self._max_samples = max(1600, int(config.sample_rate * max(1.0, max_record_seconds)))
+        limit_s = config.max_record_seconds if max_record_seconds is None else max_record_seconds
+        self._max_samples = max(1600, int(config.sample_rate * max(1.0, limit_s)))
         self._chunks: list[np.ndarray] = []
         self._buffered_samples = 0
         self._stream: Any = None

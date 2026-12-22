@@ -37,7 +37,11 @@ COLOR_HEX_MAP: dict[str, str] = {
 _HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 _ELEM_RE = re.compile(r"^#(\d{1,5})$")
 _NUM_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
-_TOKEN_RE = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|[^\s,]+')
+_TOKEN_RE = re.compile(
+    r'[A-Za-z_][A-Za-z0-9_]*="(?:[^"\\]|\\.)*"|'
+    r"[A-Za-z_][A-Za-z0-9_]*='(?:[^'\\]|\\.)*'|"
+    r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|[^\s,]+'
+)
 _PREFIX_STRIP = re.compile(r"^(?:[-*•]\s+|\d+[.)]\s+)")
 
 # Anti-phishing overlay text guard (never let prompt injection render fake credential prompts)
@@ -346,20 +350,26 @@ def parse_line(
             tok = rem[i]
             low_tok = tok.lower()
             if low_tok == "duration" and i + 1 < len(rem):
-                if (d := _parse_duration(rem[i + 1])) is not None:
+                if (d := _parse_duration(_unquote(rem[i + 1]))) is not None:
                     duration_ms = d
                 i += 2
                 continue
             if low_tok == "color" and i + 1 < len(rem):
-                if (c := _parse_color(rem[i + 1])) is not None:
+                if (c := _parse_color(_unquote(rem[i + 1]))) is not None:
                     color = c
                 i += 2
                 continue
-            if tok[0] in ('"', "'"):
+            if low_tok in ("label", "text", "note") and i + 1 < len(rem):
+                label = _unquote(rem[i + 1])
+                i += 2
+                continue
+            if low_tok.startswith(("label=", "text=", "note=")):
+                label = _unquote(tok.split("=", 1)[1])
+            elif tok[0] in ('"', "'"):
                 label = _unquote(tok)
-            elif (c := _parse_color(tok)) is not None:
+            elif (c := _parse_color(_unquote(tok.split("=", 1)[1]) if low_tok.startswith("color=") else tok)) is not None:
                 color = c
-            elif (d := _parse_duration(tok)) is not None:
+            elif (d := _parse_duration(_unquote(tok.split("=", 1)[1]) if low_tok.startswith("duration=") else tok)) is not None:
                 duration_ms = d
             i += 1
         if label and asks_for_secret(label):
@@ -395,20 +405,26 @@ def parse_line(
             tok = rem[i]
             low_tok = tok.lower()
             if low_tok == "duration" and i + 1 < len(rem):
-                if (d := _parse_duration(rem[i + 1])) is not None:
+                if (d := _parse_duration(_unquote(rem[i + 1]))) is not None:
                     duration_ms = d
                 i += 2
                 continue
             if low_tok == "color" and i + 1 < len(rem):
-                if (c := _parse_color(rem[i + 1])) is not None:
+                if (c := _parse_color(_unquote(rem[i + 1]))) is not None:
                     color = c
                 i += 2
                 continue
-            if tok[0] in ('"', "'"):
+            if low_tok in ("label", "text", "note") and i + 1 < len(rem):
+                label = _unquote(rem[i + 1])
+                i += 2
+                continue
+            if low_tok.startswith(("label=", "text=", "note=")):
+                label = _unquote(tok.split("=", 1)[1])
+            elif tok[0] in ('"', "'"):
                 label = _unquote(tok)
-            elif (c := _parse_color(tok)) is not None:
+            elif (c := _parse_color(_unquote(tok.split("=", 1)[1]) if low_tok.startswith("color=") else tok)) is not None:
                 color = c
-            elif (d := _parse_duration(tok)) is not None:
+            elif (d := _parse_duration(_unquote(tok.split("=", 1)[1]) if low_tok.startswith("duration=") else tok)) is not None:
                 duration_ms = d
             i += 1
         if label and asks_for_secret(label):
@@ -437,14 +453,21 @@ def parse_line(
         i = 0
         while i < len(rem):
             tok = rem[i]
-            if tok.lower() == "duration" and i + 1 < len(rem):
-                if (d := _parse_duration(rem[i + 1])) is not None:
+            low_tok = tok.lower()
+            if low_tok == "duration" and i + 1 < len(rem):
+                if (d := _parse_duration(_unquote(rem[i + 1]))) is not None:
                     duration_ms = d
                 i += 2
                 continue
-            if tok[0] in ('"', "'"):
+            if low_tok in ("text", "label", "note") and i + 1 < len(rem):
+                text = _unquote(rem[i + 1])
+                i += 2
+                continue
+            if low_tok.startswith(("text=", "label=", "note=")):
+                text = _unquote(tok.split("=", 1)[1])
+            elif tok[0] in ('"', "'"):
                 text = _unquote(tok)
-            elif (d := _parse_duration(tok)) is not None:
+            elif (d := _parse_duration(_unquote(tok.split("=", 1)[1]) if low_tok.startswith("duration=") else tok)) is not None:
                 duration_ms = d
             i += 1
         if not text:
