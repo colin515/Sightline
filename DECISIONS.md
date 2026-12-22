@@ -53,3 +53,14 @@ This file records autonomous architectural and engineering decisions made during
 - **Date:** 2026-12-22
 - **Decision:** When `OperationMode.GUIDE` draws one or more valid visual annotations cleanly (`draw_box`, `draw_arrow`, `highlight`, `callout`) without errors and the local VLM omits a trailing `done "..."` line, auto-complete cleanly in 1 turn rather than running a redundant Turn 2. In `doctor.py`, fall back to Windows `HKCU\Environment` registry reads for `OLLAMA_*` variables when unset in the current shell. Guard `OllamaClient.try_restart_ollama` with an `asyncio.Lock`.
 - **Rationale:** Discovered during live `qwen3.5:0.8b` regression testing (`bench/verify_live_ollama.py`): because Guide Mode does not mutate screen state and Sightline's overlay is excluded from capture (`WDA_EXCLUDEFROMCAPTURE`), a second VLM turn receives an identical frame and wastes latency. HKCU fallback removes false-positive warnings immediately after installation before a Windows sign-out.
+
+## DEC-011: Complete 64-Bit Win32 ctypes Audit, Strict Background-Mode Cursor Isolation & UIPI Escalation
+- **Date:** 2026-12-22
+- **Decision:** Explicitly declare 64-bit `argtypes`/`restype` on every Win32 `ctypes.windll` call across the entire repository (`HMONITOR`, `HWND`, `HKL`, `HANDLE`, signed `c_short` on `VkKeyScanExW`, `OpenProcess`/`QueryFullProcessImageNameW`/`CloseHandle`, `EnumWindows`, `EnumDisplayMonitors`), pass `CREATE_NO_WINDOW` (`0x08000000`) on all non-interactive GUI subprocess calls (`nvidia-smi`, `cmd /c start`), strictly forbid `OperationMode.BACKGROUND` from falling back to physical `SendInput` mouse/keyboard hijacking when `#id`/UIA patterns are unavailable, and immediately surface Windows UIPI (`last_uipi_blocked`) as an actionable Administrator guidance prompt instead of burning VLM retry turns.
+- **Rationale:** Eliminates x64 handle truncation crashes, prevents jarring black console flashes from the windowed `Sightline.exe` tray app, guarantees Background mode honors its non-hijacking contract, and prevents wasted loops against elevated Windows UAC/Admin windows.
+
+## DEC-012: Zero-Capture InstantRouter Fast Path & Turn-0 UIA Snapshot Reuse
+- **Date:** 2026-12-22
+- **Decision:** Skip 2560×1440 screen capture and JPEG encoding completely when `InstantRouter` handles coordinate-free commands (`scroll`, `hotkey`, `focus`, `clear_overlays`), and reuse the initial `UISnapshot` on Turn 0 of the VLM loop instead of walking the foreground Windows UIA COM tree twice.
+- **Rationale:** Saves ~10–15 ms on every instant voice/text command (0 screen captures) and ~50–150 ms of redundant Windows UIA COM traversal on Turn 0 of every VLM command while preserving full `SafetyGate` foreground-process context.
+

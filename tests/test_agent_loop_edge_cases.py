@@ -157,3 +157,32 @@ async def test_instant_skips_capture_and_turn_zero_reuses_uia_snapshot() -> None
     assert counts["uia"] == 1
     assert counts["cap"] == 1
 
+
+@pytest.mark.asyncio
+async def test_background_mode_never_hijacks_cursor_and_uipi_blocked_prompts_user() -> None:
+    desk = SimulatedDesktop(window_title="Admin App", process_name="mmc.exe")
+    desk.widgets = [SimWidget(1, "button", "Run", Rect(200, 200, 120, 40), supports_invoke=False)]
+
+    # 1. Background mode must NEVER fall back to physical click/type when target is raw coords or right-click
+    llm_bg = ScriptedLLMClient(
+        [
+            "click 500 500\n",
+            'done "Cannot run in background"\n',
+        ]
+    )
+    cfg = SightlineConfig(telemetry_enabled=False)
+    agent_bg = AgentLoop(cfg, llm_bg, desk, desk, desk, NullOverlayBridge())
+    res_bg = await agent_bg.run("Click center", mode=OperationMode.BACKGROUND)
+    assert res_bg.status == "done"
+    assert not any(ev.startswith("click(") for ev in desk.events_log)
+
+    # 2. UIPI blocked (Administrator window) surfaces clear guidance immediately on turn 1
+    desk.last_uipi_blocked = True  # type: ignore[attr-defined]
+    llm_uipi = ScriptedLLMClient(["click #1\n"])
+    agent_uipi = AgentLoop(cfg, llm_uipi, desk, desk, desk, NullOverlayBridge())
+    res_uipi = await agent_uipi.run("Click Run", mode=OperationMode.DRIVE)
+    assert res_uipi.status == "asked"
+    assert res_uipi.turns == 1
+    assert "Administrator" in res_uipi.summary
+
+

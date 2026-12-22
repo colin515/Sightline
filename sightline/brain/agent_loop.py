@@ -467,37 +467,46 @@ class AgentLoop:
             if target_pt is None:
                 return ("missing_element", None, None)
             button = str(cmd.args.get("button", "left"))
-            if mode == OperationMode.BACKGROUND and target_el is not None and button == "left":
-                if self.driver.background_invoke(target_el):
+            if mode == OperationMode.BACKGROUND:
+                if target_el is not None and button == "left" and self.driver.background_invoke(target_el):
                     return ("ok", target_pt, target_el)
                 return ("bg_unsupported", target_pt, target_el)
             ripple_fn = getattr(self.overlay, "click_ripple", None)
             if callable(ripple_fn):
                 await ripple_fn(target_pt[0], target_pt[1], self.config.overlay.accent_color, 550)
             self.driver.click(target_pt[0], target_pt[1], button=button)
+            if getattr(self.driver, "last_uipi_blocked", False):
+                return ("uipi_blocked", target_pt, target_el)
             return ("ok", target_pt, target_el)
 
         if cmd.verb == "double_click":
             if target_pt is None:
                 return ("missing_element", None, None)
-            if mode == OperationMode.BACKGROUND and target_el is not None:
-                if self.driver.background_invoke(target_el):
+            if mode == OperationMode.BACKGROUND:
+                if target_el is not None and self.driver.background_invoke(target_el):
                     return ("ok", target_pt, target_el)
                 return ("bg_unsupported", target_pt, target_el)
             ripple_fn = getattr(self.overlay, "click_ripple", None)
             if callable(ripple_fn):
                 await ripple_fn(target_pt[0], target_pt[1], self.config.overlay.accent_color, 650)
             self.driver.double_click(target_pt[0], target_pt[1])
+            if getattr(self.driver, "last_uipi_blocked", False):
+                return ("uipi_blocked", target_pt, target_el)
             return ("ok", target_pt, target_el)
 
         if cmd.verb == "type":
             text = str(cmd.args.get("text", ""))
             submit = bool(cmd.args.get("submit", False))
-            if mode == OperationMode.BACKGROUND and target_el is not None:
-                if self.driver.background_set_value(target_el, text, submit=submit):
+            if mode == OperationMode.BACKGROUND:
+                if target_el is not None and self.driver.background_set_value(
+                    target_el, text, submit=submit
+                ):
                     return ("ok", target_pt, target_el)
                 return ("bg_unsupported", target_pt, target_el)
             if target_pt is not None:
+                ripple_fn = getattr(self.overlay, "click_ripple", None)
+                if callable(ripple_fn):
+                    await ripple_fn(target_pt[0], target_pt[1], self.config.overlay.accent_color, 450)
                 self.driver.click(target_pt[0], target_pt[1], button="left")
                 await asyncio.sleep(0.03)
             self.driver.type_text(
@@ -505,15 +514,21 @@ class AgentLoop:
                 submit=submit,
                 cancel_check=lambda: self.kill_switch.is_triggered,
             )
+            if getattr(self.driver, "last_uipi_blocked", False):
+                return ("uipi_blocked", target_pt, target_el)
             return ("ok", target_pt, target_el)
 
         if cmd.verb == "hotkey":
             keys = [str(k) for k in cmd.args.get("keys", [])]
             self.driver.hotkey(keys)
+            if getattr(self.driver, "last_uipi_blocked", False):
+                return ("uipi_blocked", None, None)
             return ("ok", None, None)
 
         if cmd.verb == "scroll":
             self.driver.scroll(str(cmd.args["direction"]), int(cmd.args["amount"]))
+            if getattr(self.driver, "last_uipi_blocked", False):
+                return ("uipi_blocked", None, None)
             return ("ok", None, None)
 
         if cmd.verb == "focus":
@@ -775,6 +790,13 @@ class AgentLoop:
                             feedback_notes.append(msg)
                             turn_rec.verification_notes.append(msg)
                             break
+                        if status == "uipi_blocked":
+                            turn_ask_text = (
+                                "Windows blocked automated input to an elevated (Administrator) window. "
+                                "Please perform that step directly or run Sightline as Administrator."
+                            )
+                            turn_rec.verification_notes.append("uipi_blocked")
+                            break
 
                         action_history.append(cmd.raw_line)
                         turn_rec.actions_executed.append(cmd.raw_line)
@@ -844,6 +866,13 @@ class AgentLoop:
                             turn_ask_text = str(cmd.args.get("text", "Need clarification"))
                             break
                         if status == "stopped":
+                            break
+                        if status == "uipi_blocked":
+                            turn_ask_text = (
+                                "Windows blocked automated input to an elevated (Administrator) window. "
+                                "Please perform that step directly or run Sightline as Administrator."
+                            )
+                            turn_rec.verification_notes.append("uipi_blocked")
                             break
                         if status.startswith("denied:"):
                             turn_denied_reason = status.split(":", 1)[1]
