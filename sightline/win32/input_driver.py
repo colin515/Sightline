@@ -200,8 +200,12 @@ def resolve_vk(key: str) -> int:
         return VK_MAP[norm]
     if sys.platform == "win32" and len(norm) == 1:
         user32 = ctypes.windll.user32
+        user32.GetKeyboardLayout.argtypes = [wintypes.DWORD]
+        user32.GetKeyboardLayout.restype = ctypes.c_void_p
+        user32.VkKeyScanExW.argtypes = [ctypes.c_wchar, ctypes.c_void_p]
+        user32.VkKeyScanExW.restype = ctypes.c_short
         hkl = user32.GetKeyboardLayout(0)
-        vk_and_shift = user32.VkKeyScanExW(ctypes.c_wchar(norm), hkl)
+        vk_and_shift = int(user32.VkKeyScanExW(ctypes.c_wchar(norm), hkl))
         if vk_and_shift != -1:
             return int(vk_and_shift & 0xFF)
     raise ValueError(f"Unknown key name: {key!r}")
@@ -564,7 +568,10 @@ class Win32InputDriver:
                 return False
             return True
 
-        user32.EnumWindows(WNDENUMPROC(_enum_cb), 0)
+        cb = WNDENUMPROC(_enum_cb)
+        user32.EnumWindows.argtypes = [WNDENUMPROC, wintypes.LPARAM]
+        user32.EnumWindows.restype = wintypes.BOOL
+        user32.EnumWindows(cb, 0)
         if matched_hwnd:
             hwnd = matched_hwnd[0]
             SW_RESTORE = 9
@@ -586,7 +593,11 @@ class Win32InputDriver:
             target = COMMON_WIN_APPS[needle]
             try:
                 if target.endswith(":"):
-                    subprocess.Popen(["cmd", "/c", "start", "", target], shell=False)
+                    subprocess.Popen(
+                        ["cmd", "/c", "start", "", target],
+                        shell=False,
+                        creationflags=0x08000000,  # CREATE_NO_WINDOW
+                    )
                 else:
                     subprocess.Popen([target], shell=False)
                 return True

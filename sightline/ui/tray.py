@@ -153,9 +153,17 @@ class OnboardingDoctorDialog(QDialog):
         """Launch bundled setup_runtime.ps1 on Windows to pull missing Ollama/Parakeet models."""
         import subprocess
         import sys
+        from pathlib import Path
 
-        script = self.config.data_dir / "installer" / "setup_runtime.ps1"
-        if sys.platform == "win32" and script.exists():
+        candidates: list[tuple[Path, Path]] = []
+        if getattr(sys, "frozen", False):
+            exe_dir = Path(sys.executable).resolve().parent
+            candidates.append((exe_dir / "installer" / "setup_runtime.ps1", exe_dir))
+        candidates.append((self.config.data_dir / "installer" / "setup_runtime.ps1", self.config.data_dir))
+
+        matched = next(((s, d) for s, d in candidates if s.exists()), None)
+        if sys.platform == "win32" and matched is not None:
+            script, install_dir = matched
             subprocess.Popen(
                 [
                     "powershell.exe",
@@ -165,7 +173,7 @@ class OnboardingDoctorDialog(QDialog):
                     "-File",
                     str(script),
                     "-InstallDir",
-                    str(self.config.data_dir),
+                    str(install_dir),
                 ]
             )
             self.status_banner.setText("Launched runtime installer in PowerShell — click Re-run Doctor once finished.")

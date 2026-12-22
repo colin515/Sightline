@@ -70,6 +70,8 @@ def _launch_desktop_app(config: SightlineConfig) -> int:
         return 0
 
     app = QApplication(sys.argv)
+    app.setApplicationName(__app_name__)
+    app.setApplicationVersion(__version__)
     app.setQuitOnLastWindowClosed(False)
 
     vrect = get_virtual_screen_rect()
@@ -92,8 +94,13 @@ def _launch_desktop_app(config: SightlineConfig) -> int:
         open_palette = Signal()
 
     palette_bus = _PaletteBus()
+    shutdown_done = False
 
     def _shutdown() -> None:
+        nonlocal shutdown_done
+        if shutdown_done:
+            return
+        shutdown_done = True
         hotkeys.stop()
         runtime.stop()
         lock.release()

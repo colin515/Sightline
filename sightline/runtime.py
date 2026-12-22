@@ -121,6 +121,11 @@ class DesktopRuntime:
                 pass
         self._loop.call_soon_threadsafe(self._loop.stop)
         self._thread.join(timeout=3.0)
+        if not self._thread.is_alive() and not self._loop.is_closed():
+            try:
+                self._loop.close()
+            except Exception:
+                pass
 
     def set_mode(self, mode: OperationMode) -> None:
         self.mode = mode

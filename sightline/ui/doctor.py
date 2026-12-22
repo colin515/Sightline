@@ -60,11 +60,16 @@ def _detect_nvidia_gpu() -> tuple[str, int]:
     if shutil.which("nvidia-smi") is None:
         return ("", 0)
     try:
+        kwargs: dict[str, Any] = {
+            "stderr": subprocess.DEVNULL,
+            "text": True,
+            "timeout": 5,
+        }
+        if sys.platform == "win32":
+            kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
         out = subprocess.check_output(
             ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
-            stderr=subprocess.DEVNULL,
-            text=True,
-            timeout=5,
+            **kwargs,
         ).strip()
         if not out:
             return ("", 0)
