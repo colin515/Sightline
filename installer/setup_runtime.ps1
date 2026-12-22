@@ -15,7 +15,14 @@ param(
     [switch]$Quiet
 )
 
+# Inno can inherit PSModulePath from PowerShell 7, whose Security module
+# conflicts with the Windows PowerShell 5.1 type definitions. Use inbox modules only.
+$env:PSModulePath = Join-Path $PSHOME "Modules"
 $ErrorActionPreference = "Stop"
+Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
+Import-Module Microsoft.PowerShell.Utility -ErrorAction Stop
+$reportPath = Join-Path $InstallDir "install-doctor.json"
+if (Test-Path $reportPath) { Remove-Item -LiteralPath $reportPath -Force }
 $failedSteps = @()
 $offlineCheck = $SkipOllamaInstall -and $SkipModelPull -and $SkipSttDownload
 $ProgressPreference = "SilentlyContinue"
@@ -150,7 +157,7 @@ if ($ollamaExe) {
     if ($downloaded) {
         $signature = Get-AuthenticodeSignature -FilePath $ollamaInstaller
         if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Ollama') {
-            throw "Unexpected Ollama installer signature. Installation stopped."
+            throw "Unexpected Ollama installer signature ($($signature.Status), $($signature.SignerCertificate.Subject)). Installation stopped."
         }
         Write-Host "  Installing Ollama silently..."
         $proc = Start-Process -FilePath $ollamaInstaller -ArgumentList "/VERYSILENT", "/NORESTART" -PassThru
@@ -301,7 +308,6 @@ $sightlineCli = Join-Path $InstallDir "SightlineCLI.exe"
 if (-not (Test-Path $sightlineCli)) {
     $sightlineCli = Join-Path $InstallDir "Sightline.exe"
 }
-$reportPath = Join-Path $InstallDir "install-doctor.json"
 if (Test-Path $sightlineCli) {
     try {
         $doctorArgs = @("doctor", "--json")

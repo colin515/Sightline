@@ -99,6 +99,7 @@ jobs:
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File "installer/setup_runtime.ps1" `
             -InstallDir "$PWD\dist\Sightline" -SkipOllamaInstall -SkipModelPull -SkipSttDownload
           if ($LASTEXITCODE -ne 0) { throw "Runtime check failed" }
+          Remove-Item -LiteralPath "dist/Sightline/install-doctor.json" -ErrorAction Stop
 
       - name: Ensure Inno Setup 6 (ISCC) is available
         shell: pwsh
@@ -148,6 +149,7 @@ jobs:
           }
 
           Write-Host "Running installed SightlineCLI.exe diagnostics & simulation..."
+          if (Test-Path (Join-Path $testDir 'install-doctor.json')) { throw 'Packaged a stale Doctor report' }
           $installedCli = Join-Path $testDir "SightlineCLI.exe"
           & $installedCli --version
           if ($LASTEXITCODE -ne 0) { throw "Installed SightlineCLI.exe --version failed" }

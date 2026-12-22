@@ -40,7 +40,7 @@ Name: "startup"; Description: "Start Sightline automatically when Windows starts
 Name: "setup_runtime"; Description: "Install & configure Ollama, 8 GB VRAM settings, qwen3.5:9b, and Parakeet V3 voice model (recommended)"; GroupDescription: "Local AI Runtime:"
 
 [Files]
-Source: "..\dist\Sightline\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\Sightline\*"; DestDir: "{app}"; Excludes: "install-doctor.json,runtime-setup.log"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "setup_runtime.ps1"; DestDir: "{app}\installer"; Flags: ignoreversion
 Source: "assets\sightline.ico"; DestDir: "{app}\assets"; Flags: ignoreversion
 

@@ -109,8 +109,11 @@ def test_installer_failure_propagation():
 
     runtime = Path("installer/setup_runtime.ps1").read_text(encoding="utf-8")
     assert "if ($failedSteps.Count)" in runtime and "exit 1" in runtime
+    assert runtime.index("$env:PSModulePath =") < runtime.index("Import-Module Microsoft.PowerShell.Security")
+    assert runtime.index("Get-AuthenticodeSignature") < runtime.index("Start-Process -FilePath $ollamaInstaller")
     assert runtime.index("SHA256 mismatch") < runtime.index("Move-Item")
     setup = Path("installer/SightlineSetup.iss").read_text(encoding="utf-8")
+    assert 'Excludes: "install-doctor.json,runtime-setup.log"' in setup
     assert "GetCustomSetupExitCode" in setup and "ResultCode <> 0" in setup
 
 

@@ -80,3 +80,6 @@ Keep desktop scenes and hardware fixtures separate from measured test data. Run 
 
 ## DEC-017 • Stop takes precedence over queued work
 Use a generation counter to invalidate stale transcriptions and submissions. Only a fresh request can rearm the runtime. Limit inference to loopback, and use model-specific residency data. Keep optional Windows and IPC failures in debug logs.
+
+## DEC-018 • Bootstrap provenance
+Load the Windows PowerShell inbox modules explicitly. Keep Authenticode validation mandatory and generate a fresh Doctor report on each installation.

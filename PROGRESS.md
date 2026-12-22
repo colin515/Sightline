@@ -144,3 +144,6 @@ Windows run 51018586325 built and installed the app, executed offline diagnostic
 
 ## Runtime race and diagnostic verification
 Reproduced late speech dispatch after stop with an interrupted transcription fixture. Invalidate queued work before cancelling. Reject remote Ollama connections, prevent sibling model residency reports and require a complete local speech pack. Additional tests cover stopped transcription, URL validation, prompt boundaries and partial weights. Final Linux run 335 passed, 1 Windows-only skip, 1 external AnyIO warning. All 10 PNGs regenerated, 9 byte-identical and dashboard re-inspected. Checked 33 visible dialog controls plus confirmation geometry.
+
+## Online installer regression
+Run 51019802247 passed compilation and offline install/uninstall. Online setup failed loading the Authenticode cmdlet under inherited PowerShell module paths. Isolated Windows PowerShell modules and excluded the build-time Doctor report. All 30 targeted regression tests passed locally.
