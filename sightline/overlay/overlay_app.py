@@ -739,7 +739,8 @@ class SightlineOverlayWindow(QWidget):
             # Quadratic midpoint at t=0.5
             qx = int(0.25 * x1 + 0.5 * cx + 0.25 * x2)
             qy = int(0.25 * y1 + 0.5 * cy + 0.25 * y2)
-            badge = clamp_rect_to_bounds(Rect(qx - tw // 2, qy - th - 6, tw, th), bounds, margin=8)
+            arrow_screen = self._local_screen(qx + self._virtual_rect.x, qy + self._virtual_rect.y)
+            badge = clamp_rect_to_bounds(Rect(qx - tw // 2, qy - th - 6, tw, th), arrow_screen, margin=8)
             self._paint_card(painter, badge, item.text, base_color)
 
     def _paint_callout(self, painter: QPainter, item: OverlayItem) -> None:
@@ -765,7 +766,8 @@ class SightlineOverlayWindow(QWidget):
             x2=ax + self._virtual_rect.x,
             y2=ay + self._virtual_rect.y,
         )
-        self._paint_arrow(painter, leader, self._virtual_rect)
+        local_bounds = Rect(0, 0, self._virtual_rect.width, self._virtual_rect.height)
+        self._paint_arrow(painter, leader, local_bounds)
 
         scale = 0.95 + 0.05 * painter.opacity()
         painter.translate(card.center_x, card.center_y)
@@ -849,7 +851,8 @@ class SightlineOverlayWindow(QWidget):
         # Subtle modal backdrop dim
         painter.fillRect(QRect(0, 0, bounds.width, bounds.height), QColor(8, 12, 22, 110))
 
-        card_w = min(480, max(280, bounds.width - 40))
+        screen = self._local_screen(0, 0)
+        card_w = min(480, max(280, screen.width - 40))
         body_font = QFont("Segoe UI", 10)
         body_fm = QFontMetrics(body_font)
         body_text = f"{modal.reason}\nAction: {modal.action_summary}"
@@ -859,8 +862,7 @@ class SightlineOverlayWindow(QWidget):
             body_text,
         )
         body_h = max(68, min(260, body_bounds.height() + 10))
-        card_h = min(max(190, body_h + 122), max(190, bounds.height - 60))
-        screen = self._local_screen(0, 0)
+        card_h = min(max(190, body_h + 122), max(190, screen.height - 60))
         cx = screen.center_x - card_w // 2
         cy = screen.center_y - card_h // 2
         modal.card_rect = Rect(cx, cy, card_w, card_h)

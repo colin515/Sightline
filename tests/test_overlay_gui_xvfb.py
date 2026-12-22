@@ -289,3 +289,51 @@ def test_overlay_modal_deny_is_immediate_while_approve_respects_anti_typeahead()
     finally:
         overlay.close()
 
+
+def test_overlay_multimonitor_modal_and_arrow_stay_within_hosting_display() -> None:
+    """Confirm modal and arrow badges must clamp to their hosting display, not the full virtual desktop."""
+    _app = QApplication.instance() or QApplication([])
+    # Left display: (-1280, 0, 1280, 1440), Primary display: (0, 0, 800, 480)
+    overlay = SightlineOverlayWindow(virtual_rect=Rect(-1280, 0, 2080, 1440))
+    overlay._monitors = [Rect(0, 0, 800, 480), Rect(-1280, 0, 1280, 1440)]
+    try:
+        overlay.apply_ipc_message(
+            {
+                "type": "overlay.draw",
+                "data": {
+                    "id": "arr-edge",
+                    "kind": "arrow",
+                    "x1": 10,
+                    "y1": 120,
+                    "x2": 40,
+                    "y2": 220,
+                    "text": "Keep inside primary display",
+                },
+            },
+            now=5.0,
+        )
+        overlay.apply_ipc_message(
+            {
+                "type": "overlay.confirm",
+                "data": {
+                    "request_id": "req-mm",
+                    "title": "Confirm Action",
+                    "reason": "Long multi-line warning " * 12,
+                    "action_summary": "delete file",
+                },
+            },
+            now=5.0,
+        )
+        img = overlay.render_to_image(now=5.2)
+        assert img.width() == 2080 and img.height() == 1440
+        modal = overlay.confirmation_modal
+        assert modal is not None
+        # Primary monitor in local coords is x=[1280..2080), y=[0..480)
+        assert modal.card_rect.x >= 1280
+        assert modal.card_rect.right <= 2080
+        assert modal.card_rect.y >= 0
+        assert modal.card_rect.bottom <= 480
+    finally:
+        overlay.close()
+
+

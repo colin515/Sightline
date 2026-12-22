@@ -238,6 +238,14 @@ Run 51019802247 passed compilation and offline install/uninstall. Online setup f
 - Added `VK_LWIN` (`0x5B`) and `VK_RWIN` (`0x5C`) to `Win32InputDriver._wait_for_modifiers_released()` so custom Win-key PTT chords never leak into `SendInput`.
 - Bumped version to **`0.1.4`** across `sightline/__init__.py`, `pyproject.toml`, `installer/SightlineSetup.iss`, and `README.md`, verified **370 tests**, **80/80 (`100.0%`)** benchmarks, 0 ruff, 0 mypy (Linux + `--platform win32`), and tagged **`v0.1.4`**!
 
+## Cycles 73–74 — Multi-Monitor Overlay Bezel Clamping & Native Windows `focus_window` CI Coverage
+- Tightened `SightlineOverlayWindow` multi-monitor rendering (`sightline/overlay/overlay_app.py`):
+  - Clamped curved-arrow label badges to the individual display hosting the arrow midpoint (`_local_screen(...)`) so badges near a monitor edge never straddle monitor bezels.
+  - Computed confirmation modal dimensions (`card_w`, `card_h`) against the active display bounds (`screen`) rather than the combined multi-monitor virtual desktop, and passed local coordinates to callout leader arrows.
+- Extended `tests/test_windows_native.py` to exercise `Win32InputDriver.focus_window()` live on `windows-latest` CI (asserting `"Sightline Overlay"` is skipped and spawned native test windows are focused cleanly).
+- Verified **371 tests** (`370 passed, 1 skipped` Linux / 371 native Windows), **80/80 (`100.0%`)** benchmarks, 0 ruff, 0 mypy (Linux + `--platform win32`).
+
+
 
 
 

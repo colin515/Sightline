@@ -103,6 +103,13 @@ def test_windows_native_dpi_monitors_uia_and_overlay_flags(qt_app: object) -> No
     ex_style_interactive = int(get_long(hwnd, GWL_EXSTYLE))
     assert not (ex_style_interactive & WS_EX_TRANSPARENT)
 
+    # 3. Verify Win32InputDriver.focus_window skips 'Sightline Overlay' and focuses real test window
+    from sightline.win32.input_driver import Win32InputDriver
+
+    driver = Win32InputDriver(enable_native=True)
+    assert driver.focus_window("Sightline Overlay") is False
+    assert driver.focus_window("Sightline Native Test Window") is True
+
     overlay.close()
     overlay.deleteLater()
     win.close()

@@ -1,7 +1,7 @@
 {
   "pytest": {
     "exit": 0,
-    "seconds": 15.854
+    "seconds": 15.83
   },
   "ruff": {
     "exit": 0,
@@ -9,12 +9,12 @@
   },
   "mypy": {
     "exit": 0,
-    "seconds": 11.6
+    "seconds": 11.43
   },
   "router": {
     "n": 10000,
-    "median_ms": 0.009736,
-    "p99_ms": 0.044173,
-    "max_ms": 0.359052
+    "median_ms": 0.009817,
+    "p99_ms": 0.046143,
+    "max_ms": 0.392888
   }
 }
