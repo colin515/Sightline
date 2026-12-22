@@ -29,6 +29,10 @@ SHELL_PROCESSES = frozenset(
         "mintty.exe",
         "bash.exe",
         "wsl.exe",
+        "git-bash.exe",
+        "alacritty.exe",
+        "wezterm-gui.exe",
+        "hyper.exe",
     }
 )
 
@@ -52,7 +56,9 @@ MESSAGING_HINTS = ("slack", "discord", "teams", "outlook", "thunderbird", "whats
 CONFIRM_HOTKEYS: set[frozenset[str]] = {
     frozenset({"alt", "f4"}),
     frozenset({"ctrl", "w"}),
+    frozenset({"ctrl", "shift", "w"}),
     frozenset({"ctrl", "q"}),
+    frozenset({"ctrl", "shift", "q"}),
     frozenset({"ctrl", "f4"}),
     frozenset({"shift", "delete"}),
     frozenset({"shift", "del"}),
@@ -96,9 +102,10 @@ _CONFIRM_UI_RE = re.compile(
     r"pay\s+now|checkout|place\s+order|complete\s+purchase|confirm\s+payment|buy\s+now|"
     r"transfer\s+funds|wire\s+transfer|close\s+without\s+saving|don'?t\s+save|discard\s+changes|"
     r"(?:konto\s+|endgültig\s+|dauerhaft\s+|alle\s+)?löschen|papierkorb\s+leeren|"
+    r"konto\s+(?:schließen|schliessen|entfernen)|widerrufen|kündigen|"
     r"deinstallieren|zurücksetzen|formatieren|"
     r"jetzt\s+kaufen|zahlungspflichtig\s+bestellen|bestellung\s+abschließen|bestellung\s+abschliessen|"
-    r"jetzt\s+bezahlen|bezahlen|überweisen|geld\s+senden|absenden|senden|"
+    r"jetzt\s+bezahlen|bezahlen|überweisen|geld\s+senden|absenden|abschicken|senden|"
     r"nicht\s+speichern|ohne\s+speichern\s+schließen|ohne\s+speichern\s+schliessen|verwerfen)\b",
     re.IGNORECASE,
 )

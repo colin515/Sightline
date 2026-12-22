@@ -245,6 +245,14 @@ Run 51019802247 passed compilation and offline install/uninstall. Online setup f
 - Extended `tests/test_windows_native.py` to exercise `Win32InputDriver.focus_window()` live on `windows-latest` CI (asserting `"Sightline Overlay"` is skipped and spawned native test windows are focused cleanly).
 - Verified **371 tests** (`370 passed, 1 skipped` Linux / 371 native Windows), **80/80 (`100.0%`)** benchmarks, 0 ruff, 0 mypy (Linux + `--platform win32`).
 
+## Cycles 75–76 — Expanded Windows Dev-Terminal, Browser-Quit & Swiss-German `SafetyGate` Protections
+- Expanded `sightline/brain/safety.py` (maintaining **100% line coverage**):
+  - Added `git-bash.exe`, `alacritty.exe`, `wezterm-gui.exe`, and `hyper.exe` to `SHELL_PROCESSES` so terminal submissions require explicit confirmation across all major Windows developer terminals.
+  - Added `ctrl+shift+w` (close entire browser window) and `ctrl+shift+q` (quit browser completely) to `CONFIRM_HOTKEYS`.
+  - Added Swiss-German / German irreversible account, contract, and submission UI keywords (`Konto schliessen`, `Konto schließen`, `Konto entfernen`, `Widerrufen`, `Kündigen`, `Abschicken`) to `_CONFIRM_UI_RE`.
+- Verified **377 tests** (`376 passed, 1 skipped` Linux / 377 native Windows), **80/80 (`100.0%`)** benchmarks, 0 ruff, 0 mypy (Linux + `--platform win32`).
+
+
 
 
 

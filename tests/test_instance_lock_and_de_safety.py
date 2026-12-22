@@ -43,6 +43,11 @@ def test_single_instance_lock_prevents_second_instance_and_reacquires_after_rele
         ("Senden", True),
         ("Deinstallieren", True),
         ("Ohne Speichern schliessen", True),
+        ("Konto schliessen", True),
+        ("Konto entfernen", True),
+        ("Abo kündigen", True),
+        ("Zugriff widerrufen", True),
+        ("Formular abschicken", True),
         ("Abbrechen", False),
         ("Nein", False),
         ("Zurück", False),
@@ -55,6 +60,18 @@ def test_german_and_swiss_german_safety_gate_ui_rules(label: str, expect_confirm
     btn = UIElement(1, "button", label, Rect(400, 400, 160, 40), layer="dialog")
     verdict = gate.evaluate(ActionCommand("click", {"element_id": 1}), OperationMode.DRIVE, snap, btn)
     assert verdict.requires_confirmation is expect_confirm
+
+
+def test_safety_gate_protects_window_quit_hotkeys_and_dev_terminals() -> None:
+    gate = SafetyGate()
+    for chord in (["ctrl", "shift", "w"], ["ctrl", "shift", "q"]):
+        v = gate.evaluate(ActionCommand("hotkey", {"keys": chord}), OperationMode.DRIVE)
+        assert v.requires_confirmation is True
+
+    for proc in ("git-bash.exe", "alacritty.exe", "wezterm-gui.exe", "hyper.exe"):
+        snap = UISnapshot(elements=(), foreground_window="Shell", foreground_process=proc)
+        v = gate.evaluate(ActionCommand("type", {"text": "ls", "submit": True}), OperationMode.DRIVE, snap)
+        assert v.requires_confirmation is True
 
 
 def test_command_palette_hotkey_does_not_misfire_ptt() -> None:
