@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from sightline.models import ActionCommand
 
 _POLITE_PREFIX = re.compile(
-    r"^(?:hey\s+sightline|ok\s+sightline|sightline|please|bitte|can\s+you|could\s+you|would\s+you|kannst\s+du|könntest\s+du)\b[\s,]*",
+    r"^(?:uh+|um+|er+|äh+m?|ok(?:ay)?|also|hey\s+sightline|ok\s+sightline|sightline|"
+    r"please|bitte|can\s+you|could\s+you|would\s+you|kannst\s+du|könntest\s+du)\b[\s,!.:]*",
     re.IGNORECASE,
 )
 _POLITE_SUFFIX = re.compile(r"[\s,]*(?:please|bitte|now|jetzt|thanks|danke|thank\s+you)[\s.!?]*$", re.IGNORECASE)
@@ -213,7 +214,8 @@ _SCROLL_RE = re.compile(
     re.IGNORECASE,
 )
 _DE_SCROLL_RE = re.compile(
-    r"^(?:scrolle?|nach)\s+(?:nach\s+)?(hoch|rauf|oben|runter|hinunter|unten|links|rechts)(?:\s+(\d+|ein\s+bisschen|wenig|viel|stark|weiter))?$",
+    r"^(?:scrolle?|nach)\s+(?:nach\s+)?(hoch|rauf|oben|runter|hinunter|unten|links|rechts)"
+    r"(?:\s+(\d+|ein\s+bisschen|wenig|viel|stark|weiter))?(?:\s+scrollen)?$",
     re.IGNORECASE,
 )
 _REPEAT_SCROLL_RE = re.compile(
@@ -459,17 +461,22 @@ class InstantRouter:
                     )
                 ]
 
-        # 6. Open/focus simple app name (reject multi-step / in-app UI navigation / file extensions)
+        # 6. Open/focus simple app name (reject multi-step / in-app UI navigation / file-in-app phrases)
         m_open = _OPEN_APP_RE.match(norm)
         if m_open and not _TASKY_WORDS.search(norm):
             target = m_open.group(1).strip()
             target_low = target.lower()
             words = target.split()
             words_low = [w.lower() for w in words]
-            has_file_ext = bool(re.search(r"\.[a-z0-9]{2,5}$", target_low)) and not target_low.endswith(".exe")
+            has_file_ext = any(
+                bool(re.search(r"\.[a-z0-9]{2,5}$", w)) and not w.endswith(".exe")
+                for w in words_low
+            )
+            has_prep = any(w in {"in", "with", "from", "on", "at", "mit", "aus"} for w in words_low)
             if (
                 1 <= len(words) <= 3
                 and not has_file_ext
+                and not has_prep
                 and target_low not in _FORBIDDEN_OPEN_TARGETS
                 and not any(w in _UI_SUBTARGET_WORDS for w in words_low)
                 and not target_low.startswith(("http", "www."))
