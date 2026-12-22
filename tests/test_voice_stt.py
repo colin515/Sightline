@@ -83,3 +83,29 @@ def test_stt_artifact_only_transcript_sets_speech_detected_false() -> None:
     res = engine.transcribe_audio(loud, sample_rate=16000)
     assert res.text == ""
     assert res.speech_detected is False
+
+
+def test_ptt_recorder_closes_stream_on_start_error(monkeypatch) -> None:
+    import sys
+    import types
+
+    from sightline.voice.stt import PushToTalkRecorder
+
+    closed = {"count": 0}
+
+    class _FailingStream:
+        def __init__(self, **_kwargs):
+            pass
+
+        def start(self) -> None:
+            raise OSError("WASAPI device busy")
+
+        def close(self) -> None:
+            closed["count"] += 1
+
+    monkeypatch.setitem(sys.modules, "sounddevice", types.SimpleNamespace(InputStream=_FailingStream))
+    rec = PushToTalkRecorder(VoiceConfig())
+    assert rec.start() is False
+    assert rec.is_recording is False
+    assert closed["count"] == 1
+

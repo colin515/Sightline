@@ -203,4 +203,14 @@ Run 51019802247 passed compilation and offline install/uninstall. Online setup f
 - Updated `SightlineOverlayWindow._modal_click()` (`sightline/overlay/overlay_app.py`) so clicking **Deny / Cancel** resolves immediately (0 ms — parity with immediate `Esc` key cancel), while **Approve** remains strictly guarded behind the 350 ms anti-typeahead delay; guarded `_sync_surface()` against degenerate 0×0 native hit windows.
 - Bumped version to **`0.1.3`** across `sightline/__init__.py`, `pyproject.toml`, `installer/SightlineSetup.iss`, and `README.md`, verified **362 tests** (`361 passed, 1 skipped` Linux / 362 native Windows), **81% Linux / ~90% Windows coverage**, **4 core modules at 100%** (`safety.py`, `instant.py`, `diff_verifier.py`, `layout.py`), **70/70 (`100.0%`)** benchmarks, 0 ruff, 0 mypy (Linux + `--platform win32`), and tagged **`v0.1.3`**!
 
+## Cycles 61–62 — Global Hotkey Modifier Isolation, Double-Esc Mic Cutoff & PortAudio Handle Leak Fix
+- Hardened `GlobalHotkeyListener.handle_key_press()` (`sightline/win32/hotkeys.py`):
+  - Enforced strict modifier isolation (`_MODIFIER_KEYS`): extra held modifiers outside the configured chord (e.g., `Ctrl+Alt+Space`, `Ctrl+Win+Space`) never falsely trigger `Ctrl+Space` Push-to-Talk or the Command Palette.
+  - Unified OS key auto-repeat suppression across all held keys (`if key_name in self._pressed: return`), preventing accidental PTT activation when releasing `Shift` early after `Ctrl+Shift+Space` while `Space` auto-repeats.
+  - Reset `_ptt_active` and `_palette_fired` when Double-`Esc` fires so subsequent finger lift never dispatches a ghost `_on_ptt_release`.
+- Updated `DesktopRuntime.trigger_kill()` and `DesktopRuntime.stop()` (`sightline/runtime.py`) to immediately stop any active `PushToTalkRecorder` stream on Double-`Esc` or clean shutdown (zero leaked mic streams).
+- Fixed an OS audio handle leak in `PushToTalkRecorder.start()` (`sightline/voice/stt.py`): explicitly closes the PortAudio `InputStream` if `stream.start()` raises (e.g., WASAPI device busy).
+- Verified **365 tests** (`364 passed, 1 skipped` Linux / 365 native Windows), 0 ruff, 0 mypy (Linux + `--platform win32`).
+
+
 

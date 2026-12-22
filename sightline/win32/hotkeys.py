@@ -12,6 +12,7 @@ from typing import Any
 from sightline.win32.input_driver import SIGHTLINE_INPUT_TAG
 
 logger = logging.getLogger(__name__)
+_MODIFIER_KEYS = frozenset({"ctrl", "alt", "shift", "win"})
 
 
 class GlobalHotkeyListener:
@@ -92,25 +93,31 @@ class GlobalHotkeyListener:
         fire_palette = False
 
         with self._lock:
-            if key_name == "esc":
-                if "esc" not in self._pressed:
-                    if self._last_esc_t > 0 and (ts - self._last_esc_t) <= self._double_esc_window_s:
-                        self._last_esc_t = 0.0
-                        self._pressed.clear()
-                        fire_kill = True
-                    else:
-                        self._last_esc_t = ts
-                else:
-                    # Ignore OS key auto-repeat while Esc is continuously held down
-                    return
+            if not key_name:
+                return
+            # Ignore OS key auto-repeat while a key is already held down
+            if key_name in self._pressed:
+                return
 
-            if key_name and not fire_kill:
+            if key_name == "esc":
+                if self._last_esc_t > 0 and (ts - self._last_esc_t) <= self._double_esc_window_s:
+                    self._last_esc_t = 0.0
+                    self._pressed.clear()
+                    self._ptt_active = False
+                    self._palette_fired = False
+                    fire_kill = True
+                else:
+                    self._last_esc_t = ts
+
+            if not fire_kill:
                 self._pressed.add(key_name)
+                held_mods = self._pressed & _MODIFIER_KEYS
                 if (
                     self._palette_keys
                     and not self._palette_fired
                     and not self._ptt_active
                     and self._palette_keys.issubset(self._pressed)
+                    and not (held_mods - self._palette_keys)
                 ):
                     self._palette_fired = True
                     fire_palette = True
@@ -119,6 +126,7 @@ class GlobalHotkeyListener:
                     and not self._ptt_active
                     and not self._palette_fired
                     and self._ptt_keys.issubset(self._pressed)
+                    and not (held_mods - self._ptt_keys)
                     and not (self._palette_keys and self._palette_keys.issubset(self._pressed))
                 ):
                     self._ptt_active = True

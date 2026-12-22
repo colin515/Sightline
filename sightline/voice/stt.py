@@ -367,14 +367,22 @@ class PushToTalkRecorder:
                     finally:
                         self._lock.release()
 
-                self._stream = sd.InputStream(
+                stream = sd.InputStream(
                     samplerate=self.config.sample_rate,
                     channels=1,
                     dtype="float32",
                     callback=_cb,
                 )
+                self._stream = stream
                 self._recording = True
-                self._stream.start()
+                try:
+                    stream.start()
+                except Exception:
+                    try:
+                        stream.close()
+                    except Exception:
+                        logger.debug("Failed to close InputStream after start error", exc_info=True)
+                    raise
             except Exception as exc:
                 self._recording = False
                 self._stream = None
@@ -385,7 +393,7 @@ class PushToTalkRecorder:
             try:
                 self._on_start()
             except Exception:
-                logger.warning("Audio stream cleanup failed", exc_info=True)
+                logger.warning("Push-to-talk on_start callback failed", exc_info=True)
         return True
 
     def stop(self) -> np.ndarray:

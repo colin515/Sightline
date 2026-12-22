@@ -626,3 +626,60 @@ def test_background_uia_initializes_com_and_checks_runtime_id(monkeypatch: pytes
     active_ctrl["obj"] = _FakeCtrl(None)
     assert driver.background_set_value(el, "stale", submit=False) is False
     assert set_vals == ["hello"]
+
+
+def test_hotkey_listener_modifier_isolation_and_double_esc_clears_ptt() -> None:
+    events: list[str] = []
+    listener = GlobalHotkeyListener(
+        on_double_esc=lambda: events.append("kill"),
+        on_ptt_press=lambda: events.append("ptt_down"),
+        on_ptt_release=lambda: events.append("ptt_up"),
+        on_palette_trigger=lambda: events.append("palette"),
+        ptt_hotkey="ctrl+space",
+        palette_hotkey="ctrl+shift+space",
+    )
+
+    # 1. Extra modifier (Ctrl+Alt+Space) must NOT falsely activate Ctrl+Space PTT
+    listener.handle_key_press("ctrl", now=1.0)
+    listener.handle_key_press("alt", now=1.01)
+    listener.handle_key_press("space", now=1.02)
+    listener.handle_key_release("space")
+    listener.handle_key_release("alt")
+    listener.handle_key_release("ctrl")
+    assert events == []
+
+    # 2. Ctrl+Shift+Space triggers palette; releasing Shift first + OS Space auto-repeat must NOT start PTT
+    listener.handle_key_press("ctrl", now=2.0)
+    listener.handle_key_press("shift", now=2.01)
+    listener.handle_key_press("space", now=2.02)
+    listener.handle_key_release("shift")
+    listener.handle_key_press("space", now=2.05)  # OS auto-repeat while Space is still held
+    listener.handle_key_release("space")
+    listener.handle_key_release("ctrl")
+    assert events == ["palette"]
+
+    # 3. Double-Esc while holding PTT cancels cleanly without firing ghost ptt_up on subsequent key release
+    listener.handle_key_press("ctrl", now=3.0)
+    listener.handle_key_press("space", now=3.01)
+    listener.handle_key_press("esc", now=3.10)
+    listener.handle_key_release("esc")
+    listener.handle_key_press("esc", now=3.20)
+    listener.handle_key_release("esc")
+    listener.handle_key_release("space")
+    listener.handle_key_release("ctrl")
+    assert events == ["palette", "ptt_down", "kill"]
+
+
+def test_desktop_runtime_trigger_kill_stops_active_recorder(tmp_path: Path) -> None:
+    cfg = SightlineConfig()
+    cfg.data_dir = tmp_path
+    cfg.voice.models_dir = tmp_path
+    desk = SimulatedDesktop()
+    rt = DesktopRuntime(cfg, NullOverlayBridge(), ScriptedLLMClient([]), desk, desk, desk)
+    rt.recorder._recording = True
+    rt.recorder._chunks = [np.ones(160, dtype=np.float32)]
+    rt.trigger_kill("Double-Esc")
+    assert rt.recorder.is_recording is False
+    assert rt.recorder._chunks == []
+
+

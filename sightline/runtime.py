@@ -108,11 +108,19 @@ class DesktopRuntime:
         asyncio.set_event_loop(self._loop)
         self._loop.run_forever()
 
+    def _stop_recorder_if_active(self) -> None:
+        if self.recorder.is_recording:
+            try:
+                self.recorder.stop()
+            except Exception:
+                logger.debug("Recorder stop during kill/shutdown failed", exc_info=True)
+
     def stop(self) -> None:
         if not self._started:
             return
         self._invalidate_pending()
         self.kill_switch.trigger("Sightline shutting down")
+        self._stop_recorder_if_active()
         try:
             cancel_fut = asyncio.run_coroutine_threadsafe(
                 self._cancel_active("Sightline shutting down"), self._loop
@@ -150,10 +158,11 @@ class DesktopRuntime:
                 self.trigger_kill(f"Switched to {mode.value.replace('_', '-')} mode")
 
     def trigger_kill(self, reason: str = "Double-Esc kill switch") -> None:
-        """Immediately abort active actions, clear overlays, and show STOPPED pill."""
+        """Immediately abort active actions, stop recording, clear overlays, and show STOPPED pill."""
         with self._task_lock:
             self._generation += 1
             self.kill_switch.trigger(reason)
+        self._stop_recorder_if_active()
         if self._started:
             asyncio.run_coroutine_threadsafe(self._cancel_active(reason), self._loop)
 
