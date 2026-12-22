@@ -76,6 +76,13 @@ def _launch_desktop_app(config: SightlineConfig) -> int:
     overlay = SightlineOverlayWindow(virtual_rect=vrect)
     overlay.show()
 
+    def _sync_screens(*_args: object) -> None:
+        overlay.update_virtual_rect(get_virtual_screen_rect())
+
+    app.screenAdded.connect(_sync_screens)
+    app.screenRemoved.connect(_sync_screens)
+    app.primaryScreenChanged.connect(_sync_screens)
+
     bridge = QtDirectOverlayBridge(overlay)
     runtime = DesktopRuntime(config=config, overlay=bridge)
     overlay._on_stop_clicked = lambda: runtime.trigger_kill("STOPPED (Overlay Pill)")

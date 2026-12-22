@@ -172,6 +172,21 @@ class SightlineOverlayWindow(QWidget):
     def _to_local_rect(self, r: Rect) -> Rect:
         return Rect(self._to_local_x(r.x), self._to_local_y(r.y), r.width, r.height)
 
+    def update_virtual_rect(self, virtual_rect: Rect) -> None:
+        """Resize/reposition overlay cleanly when monitors are added, removed, or rescaled."""
+        if virtual_rect == self._virtual_rect:
+            return
+        self._virtual_rect = virtual_rect
+        self.setGeometry(
+            virtual_rect.x,
+            virtual_rect.y,
+            virtual_rect.width,
+            virtual_rect.height,
+        )
+        self._recompute_callout_layout()
+        self.apply_win32_overlay_flags(click_through=self._confirm_modal is None)
+        self.update()
+
     def apply_win32_overlay_flags(self, click_through: bool = True) -> None:
         """Apply native Win32 click-through, no-activate, and capture-exclusion flags."""
         self._click_through = click_through
