@@ -250,11 +250,14 @@ class SightlineOverlayWindow(QWidget):
             return
 
         if mtype == "overlay.clear":
+            prev_modal = self._confirm_modal
             self._items.clear()
             self._confirm_modal = None
             self.apply_win32_overlay_flags(click_through=True)
             self._anim_timer.stop()
             self.update()
+            if prev_modal is not None and self._on_confirm_response is not None:
+                self._on_confirm_response(prev_modal.request_id, False)
             return
 
         if mtype == "overlay.draw":
@@ -286,6 +289,7 @@ class SightlineOverlayWindow(QWidget):
             return
 
         if mtype == "overlay.confirm":
+            prev_modal = self._confirm_modal
             self._confirm_modal = ConfirmationModalState(
                 request_id=str(data.get("request_id", "")),
                 title=str(data.get("title", "Confirm Action")),
@@ -300,6 +304,8 @@ class SightlineOverlayWindow(QWidget):
             if not self._anim_timer.isActive():
                 self._anim_timer.start()
             self.update()
+            if prev_modal is not None and self._on_confirm_response is not None:
+                self._on_confirm_response(prev_modal.request_id, False)
 
     def resolve_confirmation(self, approved: bool) -> None:
         modal = self._confirm_modal

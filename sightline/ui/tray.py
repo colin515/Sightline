@@ -188,6 +188,7 @@ class OnboardingDoctorDialog(QDialog):
         self.progress_bar.setValue(25)
         self.status_banner.setText("Checking GPU, 8 GB VRAM env vars, Ollama, Parakeet STT, and DPI…")
         self.diag_output.setPlainText("Running diagnostics…")
+        QApplication.processEvents()
         try:
             try:
                 asyncio.get_running_loop()

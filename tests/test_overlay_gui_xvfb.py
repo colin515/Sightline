@@ -173,3 +173,43 @@ async def test_live_ipc_and_rendered_overlay_pixels(qt_app: QApplication, tmp_pa
         await server.stop()
         overlay.close()
         mock_target.close()
+
+
+def test_overlay_clear_and_supersede_auto_deny_confirm_modal() -> None:
+    """overlay.clear (e.g., Double-Esc kill) and superseding overlay.confirm must auto-deny active modals."""
+    _app = QApplication.instance() or QApplication([])
+    responses: list[tuple[str, bool]] = []
+    overlay = SightlineOverlayWindow(
+        virtual_rect=Rect(0, 0, 1280, 720),
+        on_confirm_response=lambda rid, ok: responses.append((rid, ok)),
+    )
+    try:
+        overlay.apply_ipc_message(
+            {
+                "type": "overlay.confirm",
+                "data": {"request_id": "req-1", "title": "First", "action_summary": "rm -rf"},
+            },
+            now=10.0,
+        )
+        assert overlay.confirmation_modal is not None
+        assert overlay.confirmation_modal.request_id == "req-1"
+
+        # Superseding confirmation must auto-deny req-1
+        overlay.apply_ipc_message(
+            {
+                "type": "overlay.confirm",
+                "data": {"request_id": "req-2", "title": "Second", "action_summary": "delete"},
+            },
+            now=10.5,
+        )
+        assert responses == [("req-1", False)]
+        assert overlay.confirmation_modal is not None
+        assert overlay.confirmation_modal.request_id == "req-2"
+
+        # overlay.clear (e.g., Double-Esc kill switch) must auto-deny req-2 and restore click-through
+        overlay.apply_ipc_message({"type": "overlay.clear", "data": {}}, now=11.0)
+        assert responses == [("req-1", False), ("req-2", False)]
+        assert overlay.confirmation_modal is None
+        assert overlay._click_through is True
+    finally:
+        overlay.close()

@@ -72,7 +72,17 @@ _DENY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("ps_encoded", re.compile(r"\b(?:powershell|pwsh)\b[^\n]*[-–—](?:e|en|enc|enco|encod|encode|encoded|encodedc|encodedcommand)\b", re.IGNORECASE)),
     ("remote_exec", re.compile(r"\b(?:curl|wget|irm|invoke-restmethod|invoke-webrequest|iwr)\b[^\n]*\|\s*(?:sh|bash|cmd|powershell|pwsh|iex|invoke-expression)\b", re.IGNORECASE)),
     ("ps_iex", re.compile(r"\b(?:invoke-expression|iex)\s*\(|\[scriptblock\]::create\s*\(", re.IGNORECASE)),
-    ("win_lolbin", re.compile(r"\b(?:certutil\b[^\n]*-urlcache|bitsadmin\b[^\n]*/transfer|net\s+user\b[^\n]*/delete|net\s+localgroup\b[^\n]*/add|takeown\b[^\n]*/f)\b", re.IGNORECASE)),
+    (
+        "win_lolbin",
+        re.compile(
+            r"\b(?:certutil\b[^\n]*-urlcache\b|bitsadmin\b[^\n]*/transfer\b|"
+            r"net\s+user\b[^\n]*/delete\b|net\s+localgroup\b[^\n]*/add\b|"
+            r"takeown\b[^\n]*/f\b|icacls\b[^\n]*/(?:grant|reset|remove)\b|"
+            r"mshta\b[^\n]*(?:https?://|javascript:|vbscript:)|"
+            r"regsvr32\b[^\n]*/i:https?://)",
+            re.IGNORECASE,
+        ),
+    ),
     ("defender_disable", re.compile(r"\b(?:set|add)-mppreference\b[^\n]*-(?:disable|exclusion)", re.IGNORECASE)),
     ("fork_bomb", re.compile(r":\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:")),
 )
@@ -158,7 +168,6 @@ def normalize_shell_text(raw: str) -> str:
 
     # 3. Collapse PowerShell string concat (`'Remove'+'-Item'`), empty quotes (`rm""`), and $IFS
     concat_fixed = re.sub(r"""['"]\s*\+\s*['"]""", "", no_escape)
-    concat_fixed = re.sub(r"""''|\"\" """, "", concat_fixed)
     concat_fixed = re.sub(r"""''|\"\"(?=\S|$)""", "", concat_fixed)
     concat_fixed = re.sub(r"""\$\{IFS\}|\$IFS""", " ", concat_fixed)
     concat_fixed = re.sub(r"""(?<=[A-Za-z0-9_-])['"](?=[A-Za-z0-9_-])""", "", concat_fixed)

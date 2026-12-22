@@ -308,15 +308,17 @@ class OllamaClient:
             tags_data = tags_resp.json()
             models = [m.get("name", "") for m in tags_data.get("models", []) if m.get("name")]
             info["installed_models"] = models
-            target = self.config.model.lower()
-            info["model_installed"] = any(
-                m.lower() == target or m.lower().startswith(target + ":")
-                for m in models
-            )
-            if not info["model_installed"] and ":" not in target:
-                info["model_installed"] = any(
-                    m.lower().split(":")[0] == target for m in models
-                )
+            target = self.config.model.lower().strip()
+
+            def _matches_configured(name: str) -> bool:
+                low = name.lower().strip()
+                if low == target:
+                    return True
+                if ":" in target:
+                    return low.startswith(target + "-") or low.startswith(target + ":")
+                return low.split(":")[0] == target
+
+            info["model_installed"] = any(_matches_configured(m) for m in models)
 
             ps_resp = await client.get("/api/ps", timeout=5.0)
             if ps_resp.status_code == 200:
@@ -329,13 +331,23 @@ class OllamaClient:
                     }
                     for m in ps_models
                 ]
-                for m in info["loaded_models"]:
-                    if m["name"].lower().startswith(target.split(":")[0]):
-                        info["total_bytes"] = m["size"]
-                        info["vram_bytes"] = m["size_vram"]
-                        if m["size"] > 0:
-                            info["vram_fully_resident"] = m["size_vram"] >= int(m["size"] * 0.98)
-                        break
+                matched = next(
+                    (m for m in info["loaded_models"] if _matches_configured(m["name"])),
+                    None,
+                )
+                if matched is None:
+                    family = target.split(":")[0]
+                    matched = next(
+                        (m for m in info["loaded_models"] if m["name"].lower().split(":")[0] == family),
+                        None,
+                    )
+                if matched is not None:
+                    info["total_bytes"] = matched["size"]
+                    info["vram_bytes"] = matched["size_vram"]
+                    if matched["size"] > 0:
+                        info["vram_fully_resident"] = matched["size_vram"] >= int(
+                            matched["size"] * 0.98
+                        )
         except Exception as exc:
             info["error"] = str(exc)
         return info

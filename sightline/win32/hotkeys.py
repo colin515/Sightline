@@ -93,12 +93,16 @@ class GlobalHotkeyListener:
 
         with self._lock:
             if key_name == "esc":
-                if self._last_esc_t > 0 and (ts - self._last_esc_t) <= self._double_esc_window_s:
-                    self._last_esc_t = 0.0
-                    self._pressed.clear()
-                    fire_kill = True
+                if "esc" not in self._pressed:
+                    if self._last_esc_t > 0 and (ts - self._last_esc_t) <= self._double_esc_window_s:
+                        self._last_esc_t = 0.0
+                        self._pressed.clear()
+                        fire_kill = True
+                    else:
+                        self._last_esc_t = ts
                 else:
-                    self._last_esc_t = ts
+                    # Ignore OS key auto-repeat while Esc is continuously held down
+                    return
 
             if key_name and not fire_kill:
                 self._pressed.add(key_name)

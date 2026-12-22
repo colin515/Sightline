@@ -242,6 +242,7 @@ def test_hotkey_listener_normalize_synthetic_filter_and_chords() -> None:
     # Double-Esc clears pressed keys and fires kill
     listener.handle_key_press("ctrl", now=2.0)
     listener.handle_key_press("esc", now=2.1)
+    listener.handle_key_release("esc")
     listener.handle_key_press("esc", now=2.4)
     assert events == ["palette", "kill"]
     assert listener._pressed == set()

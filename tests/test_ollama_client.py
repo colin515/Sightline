@@ -174,3 +174,53 @@ async def test_ollama_premature_eof_marks_truncated_and_rejects_non_loopback_res
         assert await remote_lookalike.try_restart_ollama(wait_s=0.1) is False
     finally:
         await remote_lookalike.aclose()
+
+
+@pytest.mark.asyncio
+async def test_ollama_health_matches_quantized_tag_and_prefers_exact_vram() -> None:
+    """Verify qwen3.5:9b matches qwen3.5:9b-q4_K_M and selects configured model over qwen3.5:0.8b in /api/ps."""
+
+    class _CustomModelsServer(_MockOllamaServer):
+        async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            try:
+                req_line = (await reader.readline()).decode("utf-8", errors="replace")
+                if not req_line:
+                    return
+                path = req_line.strip().split(" ")[1]
+                while True:
+                    hdr = await reader.readline()
+                    if hdr in (b"\r\n", b"\n", b""):
+                        break
+                if path == "/api/tags":
+                    resp = {"models": [{"name": "qwen3.5:0.8b"}, {"name": "qwen3.5:9b-q4_K_M"}]}
+                    self._write_response(writer, 200, "application/json", json.dumps(resp).encode("utf-8"))
+                elif path == "/api/ps":
+                    # Sibling 0.8b is listed FIRST (partial spill), exact configured 9b is SECOND (100% VRAM)
+                    resp = {
+                        "models": [
+                            {"name": "qwen3.5:0.8b", "size": 1_000_000_000, "size_vram": 500_000_000},
+                            {
+                                "name": "qwen3.5:9b-q4_K_M",
+                                "size": 6_900_000_000,
+                                "size_vram": 6_900_000_000,
+                            },
+                        ]
+                    }
+                    self._write_response(writer, 200, "application/json", json.dumps(resp).encode("utf-8"))
+                await writer.drain()
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+    server = _CustomModelsServer()
+    base_url = await server.start()
+    client = OllamaClient(OllamaConfig(base_url=base_url, model="qwen3.5:9b"))
+    try:
+        health = await client.health()
+        assert health["reachable"] is True
+        assert health["model_installed"] is True
+        assert health["vram_fully_resident"] is True
+        assert health["vram_bytes"] == 6_900_000_000
+    finally:
+        await client.aclose()
+        await server.stop()
