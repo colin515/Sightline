@@ -1,5 +1,5 @@
 {
-  "min_theme_text_contrast": 6.55,
+  "min_theme_text_contrast": 6.42,
   "1": {
     "cards": 7,
     "intersections": 0,
@@ -8,7 +8,7 @@
   "01_guide_mode_crowded.png": [
     1440,
     900,
-    241
+    206
   ],
   "2": {
     "cards": 1,
@@ -18,7 +18,7 @@
   "02_dry_run_preview.png": [
     1440,
     900,
-    165
+    166
   ],
   "3": {
     "cards": 1,
@@ -28,7 +28,7 @@
   "03_drive_mode_active.png": [
     1440,
     900,
-    171
+    161
   ],
   "modal_buttons": 2,
   "4": {
@@ -39,7 +39,7 @@
   "04_safety_confirm_modal.png": [
     1440,
     900,
-    191
+    186
   ],
   "9": {
     "cards": 12,
@@ -49,34 +49,52 @@
   "09_collision_stress_test.png": [
     1440,
     900,
-    222
+    166
   ],
   "dialog5": {
-    "checked_controls": 13,
-    "intersections": 0
+    "checked_controls": 20,
+    "intersections": 0,
+    "clipped_labels": 0
   },
   "05_settings_model_vram.png": [
     820,
-    552,
-    152
+    510,
+    105
   ],
   "dialog6": {
     "checked_controls": 12,
-    "intersections": 0
+    "intersections": 0,
+    "clipped_labels": 0
   },
   "06_settings_voice_hotkeys.png": [
     820,
-    552,
-    114
+    510,
+    70
   ],
+  "General": {
+    "checked_controls": 5,
+    "intersections": 0,
+    "clipped_labels": 0
+  },
+  "Safety Modes": {
+    "checked_controls": 11,
+    "intersections": 0,
+    "clipped_labels": 0
+  },
+  "Diagnostics": {
+    "checked_controls": 5,
+    "intersections": 0,
+    "clipped_labels": 0
+  },
   "dialog7": {
     "checked_controls": 8,
-    "intersections": 0
+    "intersections": 0,
+    "clipped_labels": 0
   },
   "07_onboarding_doctor.png": [
     940,
     620,
-    250
+    170
   ],
   "dpi1": {
     "cards": 1,
@@ -99,13 +117,13 @@
     "clipped_cards": 0
   },
   "08_dpi_scaling_matrix.png": [
-    2000,
+    2480,
     520,
-    143
+    128
   ],
   "10_test_results_dashboard.png": [
     1100,
     590,
-    92
+    91
   ]
 }

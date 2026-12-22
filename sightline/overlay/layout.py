@@ -70,6 +70,10 @@ def place_callout_rect(
         Rect(ref.x - card_width - gap, ref.bottom + gap // 2, card_width, card_height),
     ]
 
+    if target_rect and anchor_y == ref.y and anchor_x == ref.right:
+        # Keep notes above wide fields clear of adjacent actions.
+        candidates.append(Rect(ref.right - card_width, ref.y - gap - card_height, card_width, card_height))
+
     # Add symmetric stacked offsets in all four directions for dense Guide-mode panels
     for mult in (1, 2, 3):
         shift = (card_height + 10) * mult

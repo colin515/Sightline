@@ -120,8 +120,8 @@ Sightline uses **three explicit, strongly-typed coordinate spaces** managed by `
 | `hotkey` | `hotkey <keys>` | Layout-aware chord (e.g., `ctrl+l`, `alt+f4`, `win+left`) |
 | `scroll` | `scroll <up\|down\|left\|right> <amount>` | Accurate Win32 wheel notch scroll (`amount * 120`) |
 | `focus` | `focus "<app_or_window>"` | Bring window/process to foreground or launch app |
-| `draw_box` | `draw_box <#id \| x y w h> "<label>" [color] [duration]` | Glowing anti-aliased bounding box with badge |
-| `draw_arrow` | `draw_arrow <from_id to_id \| x1 y1 x2 y2> "<label>" [color] [duration]` | Curved vector arrow with arrowhead & label |
+| `draw_box` | `draw_box <#id \| x y w h> "<label>" [color] [duration]` | Thin anti-aliased outline with a pill tag |
+| `draw_arrow` | `draw_arrow <from_id to_id \| x1 y1 x2 y2> "<label>" [color] [duration]` | Straight vector arrow with arrowhead & label |
 | `highlight` | `highlight <#id \| x y w h> "<note>" [duration]` | Dimmed-backdrop region spotlight with note |
 | `callout` | `callout <#id \| x y> "<text>" [duration]` | Rounded floating card with smart collision avoidance |
 | `clear_overlays` | `clear_overlays` | Fade out and clear all active annotations |

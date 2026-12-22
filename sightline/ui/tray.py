@@ -16,6 +16,8 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QFormLayout,
+    QFrame,
+    QGridLayout,
     QHBoxLayout,
     QKeySequenceEdit,
     QLabel,
@@ -36,7 +38,7 @@ from sightline.config import SightlineConfig
 from sightline.models import OperationMode, OverlayState, Rect
 from sightline.overlay.overlay_app import SightlineOverlayWindow
 from sightline.ui.doctor import _get_env_with_registry_fallback, run_doctor
-from sightline.ui.theme import ACCENTS, ALERT, STYLE
+from sightline.ui.theme import ACCENTS, ALERT, MUTED, STYLE
 
 
 def build_sightline_icon(size: int = 64, state: str = "idle") -> QIcon:
@@ -86,6 +88,8 @@ class OnboardingDoctorDialog(QDialog):
         self.setWindowIcon(build_sightline_icon())
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setSpacing(12)
 
         header = QLabel(
             f"<h3>{__app_name__} v{__version__}</h3>"
@@ -98,6 +102,7 @@ class OnboardingDoctorDialog(QDialog):
             f"Push-to-Talk: <b>{escape(config.voice.ptt_hotkey.upper())}</b> &nbsp;|&nbsp; "
             "Emergency Kill Switch: <b>Double-Esc</b> &nbsp;|&nbsp; Zero Cloud APIs"
         )
+        tips.setObjectName("hint")
         layout.addWidget(tips)
 
         self.status_banner = QLabel("Checking local runtime readiness…")
@@ -132,6 +137,7 @@ class OnboardingDoctorDialog(QDialog):
         btn_row.addWidget(self.copy_btn)
 
         self.close_btn = QPushButton("Start Sightline")
+        self.close_btn.setObjectName("primary")
         self.close_btn.setDefault(True)
         self.close_btn.clicked.connect(self._finish_onboarding)
         btn_row.addWidget(self.close_btn)
@@ -215,15 +221,15 @@ class OnboardingDoctorDialog(QDialog):
             rows = []
             for check in report.checks:
                 color, mark = {
-                    "ok": ("#54E1BE", "✓ PASS"),
-                    "warn": ("#FFBF59", "! WARN"),
+                    "ok": (ACCENTS["drive"], "✓ PASS"),
+                    "warn": (ACCENTS["dry_run"], "! WARN"),
                     "fail": (ALERT, "× FAIL"),
-                }.get(check.status, ("#B6C4D6", "– SKIP"))
+                }.get(check.status, (MUTED, "– SKIP"))
                 hint = f"<br>{escape(check.fix_hint)}" if check.fix_hint else ""
                 rows.append(
                     f'<tr><td width="90" style="color:{color}">{mark}</td>'
                     f'<td width="210"><b>{escape(check.name)}</b></td>'
-                    f'<td style="color:#B6C4D6">{escape(check.detail)}{hint}</td></tr>'
+                    f'<td style="color:{MUTED}">{escape(check.detail)}{hint}</td></tr>'
                 )
             self.diag_output.setHtml('<table cellpadding="8" width="100%">' + "".join(rows) + "</table>")
         except Exception as exc:
@@ -254,8 +260,8 @@ class SettingsDialog(QDialog):
 
         self.resize(820, 510)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 22, 24, 22)
-        layout.setSpacing(16)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setSpacing(12)
         title = QLabel("Sightline settings")
         title.setObjectName("title")
         layout.addWidget(title)
@@ -266,8 +272,9 @@ class SettingsDialog(QDialog):
             widget = QWidget()
             self.tabs.addTab(widget, name)
             form = QFormLayout(widget)
-            form.setContentsMargins(22, 22, 22, 22)
-            form.setSpacing(14)
+            form.setContentsMargins(20, 20, 20, 20)
+            form.setVerticalSpacing(12)
+            form.setHorizontalSpacing(18)
             return form
 
         form = page("General")
@@ -280,33 +287,53 @@ class SettingsDialog(QDialog):
         form.addRow(QLabel("Double-tap Esc to stop Sightline at any time."))
         form = page("Model && VRAM")
         self.model_edit = QLineEdit(config.ollama.model)
-        form.addRow("Ollama Model:", self.model_edit)
+        form.addRow("Ollama model", self.model_edit)
 
         self.url_edit = QLineEdit(config.ollama.base_url)
-        form.addRow("Ollama URL:", self.url_edit)
+        form.addRow("Ollama URL", self.url_edit)
 
         self.hotkey_edit = QLineEdit(config.voice.ptt_hotkey)
-        for key, value in (
+        self.hotkey_edit.setObjectName("mono")
+        metadata = QFrame()
+        metadata.setObjectName("metadata")
+        grid = QGridLayout(metadata)
+        grid.setContentsMargins(14, 12, 14, 12)
+        grid.setVerticalSpacing(10)
+        grid.setColumnStretch(0, 1)
+        settings = (
             ("OLLAMA_KV_CACHE_TYPE", "q4_0"),
             ("OLLAMA_NUM_PARALLEL", "1"),
             ("OLLAMA_MAX_LOADED_MODELS", "1"),
-        ):
+        )
+        for row, (key, value) in enumerate(settings):
             actual = _get_env_with_registry_fallback(key)
-            badge = QLabel(
-                f"{key}={value}     ·     "
-                + ("Configured" if actual == value else f"Current value   {actual or 'unset'}")
-            )
-            badge.setObjectName("badge")
-            form.addRow(badge)
+            state = "configured" if actual == value else "missing"
+            setting = QLabel(f"{key}={value}")
+            setting.setObjectName("mono")
+            dot = QLabel("●")
+            dot.setObjectName("dot")
+            dot.setProperty("state", state)
+            status = QLabel("Configured" if actual == value else f"Current value   {actual or 'unset'}")
+            status.setTextFormat(Qt.TextFormat.PlainText)
+            status.setProperty("state", state)
+            status.setWordWrap(True)
+            grid.addWidget(setting, row, 0)
+            grid.addWidget(dot, row, 1)
+            grid.addWidget(status, row, 2)
+        form.addRow("Environment", metadata)
 
         self.vram_label = QLabel("Click 'Check VRAM' to inspect GPU & Ollama residency.")
         self.vram_label.setWordWrap(True)
-        form.addRow("GPU / VRAM:", self.vram_label)
-
-        btn_row = QHBoxLayout()
+        self.vram_label.setObjectName("mono")
+        summary = QWidget()
+        telemetry = QHBoxLayout(summary)
+        telemetry.setContentsMargins(0, 0, 0, 0)
+        telemetry.setSpacing(12)
+        telemetry.addWidget(self.vram_label, 1)
         vram_btn = QPushButton("Check VRAM")
         vram_btn.clicked.connect(lambda _checked=False: self.refresh_vram_status())
-        form.addRow("", vram_btn)
+        telemetry.addWidget(vram_btn)
+        form.addRow("GPU / VRAM", summary)
         form = page("Voice && Hotkeys")
         form.addRow("Push to talk", self.hotkey_edit)
         self.recorder = QKeySequenceEdit()
@@ -315,7 +342,9 @@ class SettingsDialog(QDialog):
         form.addRow("Record shortcut", self.recorder)
         form.addRow(QLabel("Select the recorder and press a shortcut. Save to apply it."))
         form.addRow("Speech recognition", QLabel("Parakeet V3   /   Local CPU inference"))
-        form.addRow("Emergency stop", QLabel("Esc twice"))
+        stop = QLabel("Esc × 2")
+        stop.setObjectName("mono")
+        form.addRow("Emergency stop", stop)
         form = page("Safety Modes")
         for mode, detail in zip(
             OperationMode,
@@ -340,14 +369,16 @@ class SettingsDialog(QDialog):
         copy = QPushButton("Copy Diagnostics")
         copy.clicked.connect(self._copy)
         form.addRow(copy)
+        btn_row = QHBoxLayout()
         btn_row.addStretch()
 
         save_btn = QPushButton("Save")
         save_btn.clicked.connect(self._save)
         cancel_btn = QPushButton("Cancel")
         cancel_btn.clicked.connect(self.reject)
-        btn_row.addWidget(save_btn)
         btn_row.addWidget(cancel_btn)
+        btn_row.addWidget(save_btn)
+        save_btn.setObjectName("primary")
         save_btn.setDefault(True)
         layout.addLayout(btn_row)
 
@@ -388,9 +419,9 @@ class SettingsDialog(QDialog):
             None,
         )
         service=next((c for c in report.checks if c.name.startswith("Ollama Service")),None)
-        ollama_part = f" | {model_chk.detail}" if model_chk else f" | {service.detail}" if service else ""
+        ollama_part = f"\n{model_chk.detail}" if model_chk else f"\n{service.detail}" if service else ""
         self.vram_label.setText(
-            f"{gpu_part}{ollama_part} — KV cache target: {self.config.ollama.expected_kv_cache_type}"
+            f"{gpu_part}   ·   KV cache target: {self.config.ollama.expected_kv_cache_type}{ollama_part}"
         )
 
     def _save(self) -> None:
@@ -420,12 +451,15 @@ class CommandPaletteDialog(QDialog):
         self.setWindowIcon(build_sightline_icon())
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setSpacing(12)
         self.input_edit = QLineEdit()
         self.input_edit.setPlaceholderText('e.g., "Highlight the search bar" or "Open YouTube Settings"')
         layout.addWidget(self.input_edit)
 
         row = QHBoxLayout()
         run_btn = QPushButton("Run")
+        run_btn.setObjectName("primary")
         run_btn.setDefault(True)
         run_btn.clicked.connect(self.accept)
         cancel_btn = QPushButton("Cancel")
@@ -586,7 +620,7 @@ class SightlineTrayApp:
                     "kind": "box",
                     "rect": box.to_dict(),
                     "text": "1. Sightline Guide Highlight",
-                    "color": "#70CCFF",
+                    "color": ACCENTS["guide"],
                     "duration_ms": 5500,
                 },
             }
