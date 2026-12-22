@@ -225,6 +225,13 @@ Run 51019802247 passed compilation and offline install/uninstall. Online setup f
 - Made `SightlineConfig.save()` (`sightline/config.py`) concurrency-safe on Windows using unique PID+UUID temp files with error cleanup, and promoted standalone Chromium/Electron `menuitem` controls to `layer="menu"` in `sightline/brain/uia_tree.py`.
 - Official **`v0.1.3`** GitHub Release verified **GREEN** on `windows-latest` (`51067787109`, 5m35s); logged `DEC-021`; verified **369 tests** (`368 passed, 1 skipped` Linux / 369 native Windows), 0 ruff, 0 mypy (Linux + `--platform win32`).
 
+## Cycles 69–70 — Live Ollama Re-Verification, 80-Scenario Benchmark Expansion & `parser.py` 99%+ Coverage
+- Re-verified live local Ollama (`v0.40.25`) + `qwen3.5:0.8b` multimodal regression (`bench/verify_live_ollama.py` → `all_passed: true`: Guide Mode 1-turn `status: "done"` + hardcoded `SafetyGate` prompt-injection defense + `OLLAMA_KV_CACHE_TYPE=q4_0`).
+- Expanded `bench/benchmark_suite.py` to **80/80 (`100.0%`)** scenarios adding bare `done`, case-insensitive `<THINK>`, `done`-verb EN/DE/homoglyph phishing rejection, German tasky-word & `noch ein bisschen` small-scroll guards, German `COMMON_WIN_APPS` aliases, and non-browser `tab N` guards (`0.015 ms` InstantRouter, `5.84 ms` UIA pruning, `8.97 ms` min 2560×1440 capture, `0.34 ms` TTFA).
+- Cleaned redundant `target_id` check in `sightline/brain/parser.py` and added exhaustive space-separated kwargs, coordinate callout, bare `wait`, backtick, trailing-comma, and streaming prose tests — pushing **`sightline/brain/parser.py` to 99%+ coverage** alongside `safety.py` (100%), `instant.py` (100%), `diff_verifier.py` (100%), and `layout.py` (100%).
+- Verified **370 tests** (`369 passed, 1 skipped` Linux / 370 native Windows), 0 ruff, 0 mypy (Linux + `--platform win32`).
+
+
 
 
 

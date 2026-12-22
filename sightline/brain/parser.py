@@ -339,10 +339,9 @@ def parse_line(
                 tid = _parse_elem_id(opt.split("=", 1)[1])
                 if tid is None:
                     return ParseError(raw_line=raw, reason="Invalid type target")
-                if tid is not None:
-                    args["target_id"] = tid
-            elif _parse_elem_id(opt) is not None:
-                args["target_id"] = _parse_elem_id(opt)
+                args["target_id"] = tid
+            elif (bare_tid := _parse_elem_id(opt)) is not None:
+                args["target_id"] = bare_tid
         return ActionCommand(verb=verb, args=args, raw_line=line)
 
     if verb in ("draw_box", "highlight"):

@@ -121,3 +121,45 @@ def test_uia_pruning_layer_priority_and_compact_table() -> None:
     assert "supersecret" not in table
     assert "[PASSWORD]" in table
     assert "<untrusted_ui_elements>" in table
+
+
+def test_parser_exhaustive_kwargs_backticks_prose_and_helpers() -> None:
+    from sightline.brain.parser import _parse_color, _parse_duration
+    from sightline.models import ActionCommand
+
+    assert _parse_color("color=green") == "#22C55E"
+    assert _parse_duration("duration=5s") == 5000
+    assert _parse_duration("invalid") is None
+
+    # Trailing commas, backtick-wrapped line, bullet-only empty line, bare wait
+    cmd_bt = parse_line("`click #1, `")
+    assert isinstance(cmd_bt, ActionCommand) and cmd_bt.verb == "click" and cmd_bt.args["element_id"] == 1
+    assert parse_line("-   ") is None
+    cmd_wait = parse_line("wait")
+    assert isinstance(cmd_wait, ActionCommand) and cmd_wait.args["ms"] == 500
+
+    # Bare trailing #id on type
+    cmd_type = parse_line('type "hello" #4')
+    assert isinstance(cmd_type, ActionCommand) and cmd_type.args["target_id"] == 4
+
+    # Space-separated kwargs on draw_box, draw_arrow, and callout (plus coordinate callout)
+    cmd_box = parse_line('draw_box #1 label "Search Box" color cyan duration 4s')
+    assert isinstance(cmd_box, ActionCommand)
+    assert cmd_box.args["label"] == "Search Box" and cmd_box.args["duration_ms"] == 4000
+
+    cmd_arrow = parse_line('draw_arrow #1 #2 color green label "Next Step" duration 3500')
+    assert isinstance(cmd_arrow, ActionCommand)
+    assert cmd_arrow.args["label"] == "Next Step" and cmd_arrow.args["color"] == "#22C55E"
+
+    cmd_callout_xy = parse_line('callout 450 300 text "Right panel" duration 5s')
+    assert isinstance(cmd_callout_xy, ActionCommand)
+    assert cmd_callout_xy.args["x"] == 450.0 and cmd_callout_xy.args["y"] == 300.0
+    assert cmd_callout_xy.args["text"] == "Right panel" and cmd_callout_xy.args["duration_ms"] == 5000
+
+    # StreamingLineParser empty chunk + prose capture
+    sp = StreamingLineParser()
+    assert sp.feed("") == []
+    cmds = sp.feed("Here is what I will do next:\nclick #2\n")
+    assert len(cmds) == 1 and cmds[0].verb == "click"
+    assert sp.prose == ["Here is what I will do next:"]
+

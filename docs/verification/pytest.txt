@@ -5,7 +5,7 @@ configfile: pyproject.toml
 testpaths: tests
 plugins: cov-7.1.0, huggingface_hub-2.8.0, asyncio-1.5.0, anyio-4.16.0
 asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
-collected 369 items
+collected 370 items
 
 tests/e2e/test_agent_scenarios.py ........                               [  2%]
 tests/test_agent_loop_edge_cases.py ...........                          [  5%]
@@ -21,12 +21,12 @@ tests/test_fuzz_and_adversarial.py .................................     [ 29%]
 tests/test_german_instant_and_vram.py ...............                    [ 33%]
 tests/test_instance_lock_and_de_safety.py ................               [ 38%]
 tests/test_instant_router.py .........................                   [ 44%]
-tests/test_instant_voice_and_tray.py ..........................          [ 52%]
+tests/test_instant_voice_and_tray.py ..........................          [ 51%]
 tests/test_layout_parser_stt_dpi.py .....................                [ 57%]
-tests/test_ollama_client.py .....                                        [ 59%]
+tests/test_ollama_client.py .....                                        [ 58%]
 tests/test_overlay_gui_xvfb.py ....                                      [ 60%]
 tests/test_overlay_ipc_stress.py ..                                      [ 60%]
-tests/test_parser_and_uia.py ......                                      [ 62%]
+tests/test_parser_and_uia.py .......                                     [ 62%]
 tests/test_release.py ..............................                     [ 70%]
 tests/test_runtime_and_recovery.py ....                                  [ 71%]
 tests/test_runtime_ptt_and_parser_coverage.py .......................... [ 78%]
@@ -52,7 +52,7 @@ sightline/brain/capture.py           164      5    97%
 sightline/brain/diff_verifier.py      88      0   100%
 sightline/brain/instant.py           120      0   100%
 sightline/brain/ollama_client.py     234     44    81%
-sightline/brain/parser.py            405     29    93%
+sightline/brain/parser.py            404      4    99%
 sightline/brain/safety.py            155      0   100%
 sightline/brain/uia_tree.py          252    136    46%
 sightline/cli.py                     138     69    50%
@@ -78,6 +78,6 @@ sightline/win32/hotkeys.py           147     36    76%
 sightline/win32/input_driver.py      409    207    49%
 sightline/win32/instance_lock.py      69     26    62%
 ------------------------------------------------------
-TOTAL                               5390   1066    80%
+TOTAL                               5389   1041    81%
 Coverage XML written to file docs/verification/coverage.xml
-======================= 368 passed, 1 skipped in 14.27s ========================
+======================= 369 passed, 1 skipped in 14.18s ========================
