@@ -128,13 +128,26 @@ class OnboardingDoctorDialog(QDialog):
         self.demo_btn.clicked.connect(self._run_guide_demo)
         btn_row.addWidget(self.demo_btn)
 
+        self.copy_btn = QPushButton("Copy Diagnostics JSON")
+        self.copy_btn.clicked.connect(self.copy_diagnostics_json)
+        btn_row.addWidget(self.copy_btn)
+
         self.close_btn = QPushButton("Start Sightline")
         self.close_btn.setDefault(True)
         self.close_btn.clicked.connect(self._finish_onboarding)
         btn_row.addWidget(self.close_btn)
         layout.addLayout(btn_row)
 
+        self._last_report_json: str = "{}"
         QTimer.singleShot(50, self.refresh_diagnostics)
+
+    def copy_diagnostics_json(self) -> str:
+        """Copy the latest diagnostics report JSON to the system clipboard."""
+        clip = QApplication.clipboard()
+        if clip is not None:
+            clip.setText(self._last_report_json)
+        self.status_banner.setText("Copied diagnostics JSON to clipboard.")
+        return self._last_report_json
 
     def _launch_runtime_setup(self) -> None:
         """Launch bundled setup_runtime.ps1 on Windows to pull missing Ollama/Parakeet models."""
@@ -162,6 +175,8 @@ class OnboardingDoctorDialog(QDialog):
             )
 
     def refresh_diagnostics(self) -> None:
+        import json
+
         self.progress_bar.setValue(25)
         self.status_banner.setText("Checking GPU, 8 GB VRAM env vars, Ollama, Parakeet STT, and DPI…")
         self.diag_output.setPlainText("Running diagnostics…")
@@ -177,6 +192,7 @@ class OnboardingDoctorDialog(QDialog):
                 self.diag_output.setPlainText("Diagnostics deferred while async event loop is active.")
                 return
             report = asyncio.run(run_doctor(self.config, offline=False))
+            self._last_report_json = json.dumps(report.to_dict(), indent=2)
             passed = sum(1 for c in report.checks if c.status in ("ok", "skipped"))
             total = max(1, len(report.checks))
             pct = round(100 * passed / total)

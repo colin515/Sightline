@@ -13,18 +13,18 @@
 | **Phase 5** | Single All-in-One Windows Installer (`SightlineSetup.exe`) | ✅ Completed | PyInstaller spec, PerMonitorV2 manifest, generated `.ico`, `SightlineSetup.iss`, automated `setup_runtime.ps1`, `build_installer.ps1` |
 | **Phase 6** | Real Windows CI Build & Verification (`windows-latest`) | ✅ Completed | **GREEN** (run `50921162417`): 97/97 native Windows tests passed, `SightlineSetup.exe` compiled & uploaded (`SightlineSetup-Windows-x64`) |
 | **Phase 7** | Polished README & First-Run Onboarding UX | ✅ Completed | Wrote `README.md` with Mermaid architecture, RTX 3060 Ti VRAM budget, Freefall comparison, and 1-click install guide |
-| **Phase 8+** | Continuous Hardening, Fuzzing, Benchmarks & Polish Loop | 🔄 In Progress | Cycles 12–13: Live `qwen3.5:0.8b` regression harness (`bench/verify_live_ollama.py`), Guide Mode single-turn auto-completion (cuts Guide latency in half), Windows `HKCU\Environment` fallback in `doctor.py`, `OllamaClient` restart lock & `thinking_chars` telemetry, tag-triggered GitHub Releases (`v*`), and 169-test suite (77% Linux / ~85% Windows) |
+| **Phase 8+** | Continuous Hardening, Fuzzing, Benchmarks & Polish Loop | 🔄 In Progress | Cycles 14–15: Drive-mode animated click ripples (`QtDirectOverlayBridge` / `OverlayIPCClient` / `AgentLoop`), automatic 14-day JSONL telemetry log rotation, Onboarding **Copy Diagnostics JSON** button, live `qwen3.5:0.8b` single-turn `status: "done"` confirmation, and 172-test suite |
 
 ## Metrics & Benchmarks
-- **Test suite:** 169 tests (168 Linux + 169 native Windows CI), 0 failed, 0 warnings
+- **Test suite:** 172 tests (171 Linux + 172 native Windows CI), 0 failed, 0 warnings
 - **Ruff / Mypy:** 0 ruff errors, 0 mypy errors (Linux + `--platform win32` + real Windows)
 - **InstantRouter latency:** `0.013 ms` mean / `0.042 ms` p99 (target <2 ms) — 110+ EN + DE/CH zero-LLM commands
 - **2560×1440 → 1280×720 capture + mask + diff + JPEG:** **`7.54 ms` on Windows** / `10.45 ms` on Linux (target <15 ms; down from `97.84 ms`!)
 - **UIA pruning (350 → 80 elements):** `4.39 ms`, ~827 tokens
 - **Prompt & Safety 36-scenario benchmark:** `100.0%` (36/36), `0.41 ms` time-to-first-action
-- **Live Ollama (`v0.40.25`) + `qwen3.5:0.8b` multimodal regression:** `bench/verify_live_ollama.py` `all_passed: true` (Guide Mode highlight + hardcoded `SafetyGate` prompt-injection defense)
+- **Live Ollama (`v0.40.25`) + `qwen3.5:0.8b` multimodal regression:** `bench/verify_live_ollama.py` `all_passed: true` — Guide Mode completes in **1 turn (`status: "done"`)** + hardcoded `SafetyGate` blocks prompt injection with 0 OS inputs
 - **Live CPU STT:** Parakeet TDT 0.6B v3 ONNX CPU (~263 ms/utterance, offline SHA-256 verified) & faster-whisper int8 CPU verified on spoken WAVs
-- **Windows CI (`windows-latest`):** ✅ GREEN (`50929721749` — **8 consecutive green Windows builds**, real silent `SightlineSetup.exe` install → installed CLI verify → silent uninstall PASSED!)
+- **Windows CI (`windows-latest`):** ✅ GREEN (`50929721749` — 8 consecutive green builds confirmed, `50996607174` completing now; real silent `SightlineSetup.exe` install → installed CLI verify → silent uninstall PASSED!)
 
 ## Commit History
 - `1fca221` — Phase 1: Freefall v0.3.0 audit, `DECISIONS.md`, `PROGRESS.md`
@@ -44,8 +44,9 @@
 - Cycle 8 — Multi-step `enable_thinking=True` auto-detection, background CPU Parakeet preload, active `[Esc×2]` pill badge, 350 ms anti-typeahead confirmation tests (GREEN Windows CI `50926721714`)
 - `5376d0a` — Cycle 9: 64-bit Win32 clipboard/focus ctypes hardening, UIPI detection, synthetic hotkey exclusion, concurrent-goal cancellation, Parakeet→Whisper fallback, 150-test suite (GREEN Windows CI `50928930534`)
 - `d29fc6d` — Cycles 10–11: Dashed amber Dry-Run overlay + click ripple, Qwen3 token & homoglyph defense, 300-case DPI fuzzing, `%LOCALAPPDATA%` Parakeet path fix, `UninstallSilent` guard, `SHA256SUMS.txt`, real silent `SightlineSetup.exe` E2E install/uninstall CI (GREEN Windows CI `50929721749`)
-- Cycles 12–13 — Live `qwen3.5` regression script, Guide Mode single-turn auto-completion, `HKCU\Environment` fallback in `doctor.py`, `OllamaClient` restart lock & `thinking_chars` telemetry, `v*` GitHub Release workflow, 169-test suite
+- `c29f45c` — Cycles 12–13: Live `qwen3.5` regression script, Guide Mode single-turn auto-completion, `HKCU\Environment` fallback in `doctor.py`, `OllamaClient` restart lock & `thinking_chars` telemetry, `v*` GitHub Release workflow, 169-test suite
+- Cycles 14–15 — Drive-mode click ripples wired end-to-end, automatic 14-day telemetry log rotation, Onboarding **Copy Diagnostics JSON** button, live `qwen3.5:0.8b` single-turn `status: "done"` confirmation, 172-test suite
 
 ## Active Continuous Improvement Backlog
-1. **Cycle 14 — Drive-Mode Click Ripple Integration & Live Re-Verification:** Emit brief target ripples on Drive/Dry-Run clicks via overlay bridge, re-run `bench/verify_live_ollama.py` to confirm Guide Mode now completes in 1 turn (`status: "done"`!), and audit `sightline/brain/agent_loop.py` remaining edge paths (timeout/ask/wait/kill-mid-wait).
-2. **Cycle 15 — Telemetry Viewer & Log Rotation:** Add automatic 14-day JSONL telemetry log pruning so `%LOCALAPPDATA%\Sightline\logs\` stays bounded forever, plus a "Copy Diagnostics JSON" button in Onboarding/Settings.
+1. **Cycle 16 — `capture.py` & `uia_tree.py` Coverage + Multi-Monitor Overlay Sync:** Add deep unit tests for `MssScreenCapturer` (password redaction rects, unchanged-frame diff skipping, `model_px_to_physical` roundtrips) and `prune_and_number_elements` (layer priority menu>popover>dialog>content, deduplication, offscreen filtering), plus dynamic display-change geometry sync (`QGuiApplication.screenAdded`/`screenRemoved`) on `SightlineOverlayWindow`!
+2. **Cycle 17 — Prompt Token Compression & Benchmark Expansion:** Expand `bench/benchmark_suite.py` to 50+ tricky scenarios (German/Swiss-German goals, multi-monitor negative coords, prompt-injection traps, double-click recovery) and verify zero regressions.

@@ -143,6 +143,25 @@ class QtDirectOverlayBridge:
     async def clear_overlays(self) -> None:
         self._emit("overlay.clear", {})
 
+    async def click_ripple(
+        self,
+        x: int,
+        y: int,
+        color: str = "#38BDF8",
+        duration_ms: int = 550,
+    ) -> None:
+        self._emit(
+            "overlay.draw",
+            {
+                "id": f"rip-{uuid.uuid4().hex[:8]}",
+                "kind": "ripple",
+                "x": x,
+                "y": y,
+                "color": color,
+                "duration_ms": duration_ms,
+            },
+        )
+
     async def request_confirmation(
         self,
         title: str,

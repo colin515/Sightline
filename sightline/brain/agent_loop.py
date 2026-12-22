@@ -205,6 +205,15 @@ class NullOverlayBridge:
     async def clear_overlays(self) -> None:
         self.events.append({"type": "clear_overlays"})
 
+    async def click_ripple(
+        self,
+        x: int,
+        y: int,
+        color: str = "#38BDF8",
+        duration_ms: int = 550,
+    ) -> None:
+        self.events.append({"type": "click_ripple", "x": x, "y": y, "color": color, "duration_ms": duration_ms})
+
     async def request_confirmation(
         self,
         title: str,
@@ -216,6 +225,22 @@ class NullOverlayBridge:
             {"type": "confirm", "title": title, "action_summary": action_summary, "reason": reason}
         )
         return self.auto_confirm
+
+
+def prune_old_telemetry_logs(logs_dir: Path, max_age_days: int = 14) -> int:
+    """Remove local session-*.jsonl telemetry logs older than `max_age_days`."""
+    if not logs_dir.exists():
+        return 0
+    cutoff = time.time() - (max(1, max_age_days) * 86400.0)
+    removed = 0
+    for path in logs_dir.glob("session-*.jsonl"):
+        try:
+            if path.stat().st_mtime < cutoff:
+                path.unlink()
+                removed += 1
+        except OSError:
+            continue
+    return removed
 
 
 class AgentLoop:
@@ -242,6 +267,7 @@ class AgentLoop:
         self.instant = InstantRouter()
         self.verifier = DiffVerifier(config=config.capture)
         self._warmup_task: asyncio.Task[bool] | None = None
+        self._logs_pruned: bool = False
 
     def trigger_speculative_warmup(self) -> None:
         """Called the instant push-to-talk begins to warm up qwen3.5:9b in VRAM asynchronously."""
@@ -439,6 +465,9 @@ class AgentLoop:
                 if self.driver.background_invoke(target_el):
                     return ("ok", target_pt, target_el)
                 return ("bg_unsupported", target_pt, target_el)
+            ripple_fn = getattr(self.overlay, "click_ripple", None)
+            if callable(ripple_fn):
+                await ripple_fn(target_pt[0], target_pt[1], self.config.overlay.accent_color, 550)
             self.driver.click(target_pt[0], target_pt[1], button=button)
             return ("ok", target_pt, target_el)
 
@@ -449,6 +478,9 @@ class AgentLoop:
                 if self.driver.background_invoke(target_el):
                     return ("ok", target_pt, target_el)
                 return ("bg_unsupported", target_pt, target_el)
+            ripple_fn = getattr(self.overlay, "click_ripple", None)
+            if callable(ripple_fn):
+                await ripple_fn(target_pt[0], target_pt[1], self.config.overlay.accent_color, 650)
             self.driver.double_click(target_pt[0], target_pt[1])
             return ("ok", target_pt, target_el)
 
@@ -489,6 +521,9 @@ class AgentLoop:
             return
         try:
             self.config.ensure_dirs()
+            if not self._logs_pruned:
+                prune_old_telemetry_logs(self.config.logs_dir, max_age_days=14)
+                self._logs_pruned = True
             day = datetime.datetime.now(datetime.UTC).strftime("%Y%m%d")
             log_path: Path = self.config.logs_dir / f"session-{day}.jsonl"
             entry = {

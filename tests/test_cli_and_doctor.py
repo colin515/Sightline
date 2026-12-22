@@ -255,3 +255,105 @@ async def test_ollama_client_xml_retry_thinking_stats_and_auto_restart(
         assert env["OLLAMA_MAX_LOADED_MODELS"] == "1"
     finally:
         await local_client.aclose()
+
+
+def test_prune_old_telemetry_logs_keeps_recent_and_unrelated(tmp_path: Path) -> None:
+    import os
+    import time
+
+    from sightline.brain.agent_loop import prune_old_telemetry_logs
+
+    logs_dir = tmp_path / "logs"
+    logs_dir.mkdir()
+    old_log = logs_dir / "session-20250101.jsonl"
+    recent_log = logs_dir / "session-20261221.jsonl"
+    other_file = logs_dir / "notes.txt"
+    old_log.write_text("{}\n", encoding="utf-8")
+    recent_log.write_text("{}\n", encoding="utf-8")
+    other_file.write_text("keep", encoding="utf-8")
+
+    old_ts = time.time() - (20 * 86400.0)
+    os.utime(old_log, (old_ts, old_ts))
+    os.utime(other_file, (old_ts, old_ts))
+
+    removed = prune_old_telemetry_logs(logs_dir, max_age_days=14)
+    assert removed == 1
+    assert not old_log.exists()
+    assert recent_log.exists()
+    assert other_file.exists()
+
+
+@pytest.mark.asyncio
+async def test_agent_loop_drive_click_ripple_ask_and_mid_wait_kill() -> None:
+    import asyncio
+
+    from sightline.brain.agent_loop import AgentLoop, NullOverlayBridge
+    from sightline.brain.safety import KillSwitch
+    from sightline.models import OperationMode, Rect
+    from sightline.simulator import ScriptedLLMClient, SimWidget
+
+    # 1. Drive click emits click_ripple at target coordinates
+    clicked = {"ok": False}
+    desk = SimulatedDesktop(
+        widgets=[
+            SimWidget(
+                1,
+                "button",
+                "Export Report",
+                Rect(200, 300, 100, 40),
+                on_click=lambda d: (clicked.__setitem__("ok", True) or setattr(d, "page_name", "exported")),
+            )
+        ]
+    )
+    overlay = NullOverlayBridge()
+    llm = ScriptedLLMClient(['click #1\ndone "Exported"\n'])
+    agent = AgentLoop(SightlineConfig(telemetry_enabled=False), llm, desk, desk, desk, overlay)
+    res = await agent.run("Click the Export Report button", mode=OperationMode.DRIVE)
+    assert res.status == "done" and clicked["ok"] is True
+    ripples = [ev for ev in overlay.events if ev["type"] == "click_ripple"]
+    assert len(ripples) == 1
+    assert ripples[0]["x"] == 250 and ripples[0]["y"] == 320
+
+    # 2. `ask` command returns status="asked"
+    llm_ask = ScriptedLLMClient(['ask "Which playlist should I open?"\n'])
+    agent_ask = AgentLoop(SightlineConfig(telemetry_enabled=False), llm_ask, desk, desk, desk, NullOverlayBridge())
+    res_ask = await agent_ask.run("Play a playlist", mode=OperationMode.DRIVE)
+    assert res_ask.status == "asked"
+    assert "playlist" in res_ask.summary.lower()
+
+    # 3. `wait` aborts promptly when KillSwitch triggers mid-wait
+    ks = KillSwitch()
+    llm_wait = ScriptedLLMClient(["wait 3000\n"])
+    agent_wait = AgentLoop(
+        SightlineConfig(telemetry_enabled=False), llm_wait, desk, desk, desk, NullOverlayBridge(), kill_switch=ks
+    )
+
+    async def _trigger_soon() -> None:
+        await asyncio.sleep(0.08)
+        ks.trigger("Double-Esc during wait")
+
+    task_kill = asyncio.create_task(_trigger_soon())
+    res_wait = await agent_wait.run("Wait briefly", mode=OperationMode.GUIDE)
+    await task_kill
+    assert res_wait.status == "stopped"
+
+
+def test_onboarding_copy_diagnostics_json_copies_to_clipboard(qt_app: Any, tmp_path: Path) -> None:
+    from PySide6.QtWidgets import QApplication
+
+    from sightline.ui.tray import OnboardingDoctorDialog
+
+    cfg = SightlineConfig(data_dir=tmp_path)
+    dlg = OnboardingDoctorDialog(cfg)
+    try:
+        dlg._last_report_json = json.dumps({"ok": True, "checks": []})
+        copied = dlg.copy_diagnostics_json()
+        assert json.loads(copied)["ok"] is True
+        clip = QApplication.clipboard()
+        if clip is not None:
+            assert json.loads(clip.text())["ok"] is True
+        assert "Copied" in dlg.status_banner.text()
+    finally:
+        dlg.close()
+        dlg.deleteLater()
+        qt_app.processEvents()

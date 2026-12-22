@@ -281,6 +281,25 @@ class OverlayIPCClient:
     async def clear_overlays(self) -> None:
         await self._send("overlay.clear", {})
 
+    async def click_ripple(
+        self,
+        x: int,
+        y: int,
+        color: str = "#38BDF8",
+        duration_ms: int = 550,
+    ) -> None:
+        await self._send(
+            "overlay.draw",
+            {
+                "id": f"rip-{uuid.uuid4().hex[:8]}",
+                "kind": "ripple",
+                "x": x,
+                "y": y,
+                "color": color,
+                "duration_ms": duration_ms,
+            },
+        )
+
     async def request_confirmation(
         self,
         title: str,
