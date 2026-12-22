@@ -10,7 +10,7 @@ Sightline sees your screen, reads the Windows UI Automation accessibility tree, 
 
 ## One-Click Install (Windows 10 / 11 x64)
 
-1. Download **`SightlineSetup.exe`** (and optional `SHA256SUMS.txt`) from the latest [GitHub Release (`v0.1.2`)](https://github.com/colin515/Sightline/releases/latest) or the latest green **`Windows Build, Test & Installer`** run in [GitHub Actions](https://github.com/colin515/Sightline/actions) (`SightlineSetup-Windows-x64` artifact).
+1. Download **`SightlineSetup.exe`** (and optional `SHA256SUMS.txt`) from the latest [GitHub Release (`v0.1.3`)](https://github.com/colin515/Sightline/releases/latest) or the latest green **`Windows Build, Test & Installer`** run in [GitHub Actions](https://github.com/colin515/Sightline/actions) (`SightlineSetup-Windows-x64` artifact).
 2. Run **`SightlineSetup.exe`** (English & German installer UI, MIT licensed) — zero manual terminal setup required. It automatically:
    - Installs standalone **`Sightline.exe`** (GUI tray + overlay) and **`SightlineCLI.exe`** (console diagnostics/CLI) to `%LocalAppData%\Sightline` (no Python required, full CPU Voice STT bundled) + Start Menu & optional Desktop/Startup shortcuts.
    - Detects your NVIDIA GPU & VRAM (`nvidia-smi` / WMI) and checks available disk space (~10 GB recommended).

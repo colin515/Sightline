@@ -255,3 +255,37 @@ def test_overlay_confirm_cancel_preserves_annotations_and_matches_request_id() -
         assert overlay.active_items[0].item_id == "b1"
     finally:
         overlay.close()
+
+
+def test_overlay_modal_deny_is_immediate_while_approve_respects_anti_typeahead() -> None:
+    """Clicking Cancel/Deny must work immediately (0ms), while Approve requires >=350ms dwell."""
+    _app = QApplication.instance() or QApplication([])
+    responses: list[tuple[str, bool]] = []
+    overlay = SightlineOverlayWindow(
+        virtual_rect=Rect(0, 0, 1280, 720),
+        on_confirm_response=lambda rid, ok: responses.append((rid, ok)),
+    )
+    try:
+        overlay.apply_ipc_message(
+            {
+                "type": "overlay.confirm",
+                "data": {"request_id": "req-guard", "title": "Confirm", "action_summary": "delete"},
+            }
+        )
+        # Render once to populate approve_rect and deny_rect
+        overlay.render_to_image()
+        modal = overlay.confirmation_modal
+        assert modal is not None
+
+        # Clicking Approve immediately (<350ms) must be ignored by anti-typeahead guard
+        overlay._modal_click(modal.approve_rect.center_x, modal.approve_rect.center_y)
+        assert responses == []
+        assert overlay.confirmation_modal is not None
+
+        # Clicking Deny immediately (<350ms) MUST cancel immediately!
+        overlay._modal_click(modal.deny_rect.center_x, modal.deny_rect.center_y)
+        assert responses == [("req-guard", False)]
+        assert overlay.confirmation_modal is None
+    finally:
+        overlay.close()
+

@@ -2,7 +2,7 @@
 ; Compiles dist\Sightline\* + setup_runtime.ps1 into one SightlineSetup.exe
 
 #define MyAppName "Sightline"
-#define MyAppVersion "0.1.2"
+#define MyAppVersion "0.1.3"
 #define MyAppPublisher "Sightline"
 #define MyAppURL "https://github.com/colin515/Sightline"
 #define MyAppExeName "Sightline.exe"

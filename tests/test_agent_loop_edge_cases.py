@@ -311,3 +311,61 @@ async def test_agent_loop_pins_prompt_element_ids_across_mid_turn_focus_renumber
     assert submitted_queries == ["lofi"]
 
 
+@pytest.mark.asyncio
+async def test_agent_loop_bare_done_and_ask_terminate_immediately() -> None:
+    """Bare `done` or `ask` with empty text must still terminate on Turn 1 without looping."""
+    desk = SimulatedDesktop(widgets=[SimWidget(1, "button", "OK", Rect(100, 100, 100, 40))])
+    llm_done = ScriptedLLMClient(["done\n", "click #1\n"])
+    agent = AgentLoop(
+        SightlineConfig(telemetry_enabled=False), llm_done, desk, desk, desk, NullOverlayBridge()
+    )
+    res_done = await agent.run("Check screen", mode=OperationMode.GUIDE)
+    assert res_done.status == "done"
+    assert res_done.summary == "Completed"
+    assert res_done.turns == 1
+
+    llm_ask = ScriptedLLMClient(['ask ""\n', "click #1\n"])
+    agent2 = AgentLoop(
+        SightlineConfig(telemetry_enabled=False), llm_ask, desk, desk, desk, NullOverlayBridge()
+    )
+    res_ask = await agent2.run("Clarify this", mode=OperationMode.DRIVE)
+    assert res_ask.status == "asked"
+    assert res_ask.summary == "Need clarification"
+    assert res_ask.turns == 1
+
+
+@pytest.mark.asyncio
+async def test_agent_loop_instant_path_handles_uipi_focus_not_found_and_stopped() -> None:
+    desk = SimulatedDesktop(widgets=[SimWidget(1, "button", "OK", Rect(100, 100, 100, 40))])
+    llm = ScriptedLLMClient([])
+
+    # 1. UIPI blocked on instant scroll returns friendly Admin prompt (`status="asked"`)
+    orig_scroll = desk.scroll
+
+    def _uipi_scroll(direction: str, amount: int) -> None:
+        desk.last_uipi_blocked = True  # type: ignore[attr-defined]
+        orig_scroll(direction, amount)
+
+    desk.scroll = _uipi_scroll  # type: ignore[method-assign]
+    agent = AgentLoop(
+        SightlineConfig(telemetry_enabled=False), llm, desk, desk, desk, NullOverlayBridge()
+    )
+    res_uipi = await agent.run("scroll down", mode=OperationMode.DRIVE)
+    assert res_uipi.status == "asked"
+    assert "Administrator" in res_uipi.summary
+    desk.last_uipi_blocked = False  # type: ignore[attr-defined]
+
+    # 2. focus_not_found on instant "open notepad" returns error
+    desk.focus_window = lambda _t: False  # type: ignore[method-assign]
+    res_focus = await agent.run("open notepad", mode=OperationMode.DRIVE)
+    assert res_focus.status == "error"
+    assert res_focus.summary == "focus_not_found"
+
+    # 3. Pre-triggered kill switch on instant scroll returns status="stopped" (not "denied"/"error")
+    agent.kill_switch.trigger("Double-Esc pressed")
+    res_stop = await agent.run("scroll down", mode=OperationMode.DRIVE)
+    assert res_stop.status == "stopped"
+    assert "Double-Esc" in res_stop.summary
+
+
+

@@ -523,13 +523,14 @@ class SightlineOverlayWindow(QWidget):
 
     def _modal_click(self, px: int, py: int) -> None:
         if self._confirm_modal is not None:
+            # Deny / Cancel always works immediately (parity with Esc key).
+            if self._confirm_modal.deny_rect.contains(px, py):
+                self.resolve_confirmation(False)
+                return
             # 350 ms anti-typeahead guard so stray clicks right when modal appears cannot self-approve
             if (time.monotonic() - self._confirm_modal.created_at) >= 0.35:
                 if self._confirm_modal.approve_rect.contains(px, py):
                     self.resolve_confirmation(True)
-                    return
-                if self._confirm_modal.deny_rect.contains(px, py):
-                    self.resolve_confirmation(False)
                     return
 
     def _sync_surface(self) -> None:
@@ -538,6 +539,9 @@ class SightlineOverlayWindow(QWidget):
         modal = self._confirm_modal
         rect = modal.card_rect if modal else self._pill_stop_rect
         surface = self._modal_surface if modal else self._pill_surface
+        if rect.width <= 0 or rect.height <= 0:
+            surface.hide()
+            return
         new_rect = Rect(
             rect.x + self._virtual_rect.x, rect.y + self._virtual_rect.y, rect.width, rect.height
         )
@@ -546,7 +550,7 @@ class SightlineOverlayWindow(QWidget):
             surface._last_rect = new_rect
         if not surface.isVisible():
             surface.show()
-            _native_geometry(surface,new_rect)
+            _native_geometry(surface, new_rect)
             if modal:
                 surface.activateWindow()
                 surface.setFocus()

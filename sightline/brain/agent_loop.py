@@ -607,6 +607,17 @@ class AgentLoop:
         self.verifier.reset()
 
         # 1. Fast path: deterministic zero-LLM InstantRouter (<1 ms)
+        if self.kill_switch.is_triggered:
+            await self.overlay.set_status(OverlayState.STOPPED, active_mode.value, "Stopped")
+            res = TaskResult(
+                status="stopped",
+                summary=self.kill_switch.reason or "Stopped",
+                mode=active_mode,
+                elapsed_ms=(time.perf_counter() - t_start) * 1000.0,
+            )
+            self._write_telemetry(goal, res)
+            return res
+
         t_uia0 = time.perf_counter()
         uia_snap = self.uia.snapshot()
         initial_uia_ms = (time.perf_counter() - t_uia0) * 1000.0
@@ -637,11 +648,25 @@ class AgentLoop:
             executed: list[str] = []
             for cmd in instant_cmds:
                 status, _, _ = await self._execute_command(cmd, active_mode, uia_snap, frame)
-                if status not in {"ok","dry_run_preview"}:
-                    await self.overlay.set_status(OverlayState.ERROR, active_mode.value, status[:60])
+                if status not in {"ok", "dry_run_preview"}:
+                    if status == "stopped":
+                        summary = self.kill_switch.reason or "Stopped"
+                        await self.overlay.set_status(OverlayState.STOPPED, active_mode.value, "Stopped")
+                        res_status = "stopped"
+                    elif status == "uipi_blocked":
+                        summary = (
+                            "Windows blocked automated input to an elevated (Administrator) window. "
+                            "Please perform that step directly or run Sightline as Administrator."
+                        )
+                        await self.overlay.set_status(OverlayState.IDLE, active_mode.value, "Admin window")
+                        res_status = "asked"
+                    else:
+                        summary = status.removeprefix("denied:").strip() or "Blocked by safety gate"
+                        await self.overlay.set_status(OverlayState.ERROR, active_mode.value, summary[:60])
+                        res_status = "denied" if status.startswith("denied:") else "error"
                     res = TaskResult(
-                        status="denied" if status.startswith("denied:") else "error",
-                        summary=status.removeprefix("denied:"),
+                        status=res_status,
+                        summary=summary,
                         mode=active_mode,
                         used_instant_router=True,
                         actions_run=executed,
@@ -781,15 +806,15 @@ class AgentLoop:
                         actions_this_turn += 1
 
                         if status == "done":
-                            turn_done_summary = str(cmd.args.get("text", "Completed"))
+                            turn_done_summary = str(cmd.args.get("text") or "").strip() or "Completed"
                             break
                         if status == "ask":
-                            turn_ask_text = str(cmd.args.get("text", "Need clarification"))
+                            turn_ask_text = str(cmd.args.get("text") or "").strip() or "Need clarification"
                             break
                         if status == "stopped":
                             break
                         if status.startswith("denied:"):
-                            turn_denied_reason = status.split(":", 1)[1]
+                            turn_denied_reason = status.split(":", 1)[1].strip() or "Blocked by safety gate"
                             break
                         if status == "stale_element":
                             had_failed_verification = True
@@ -875,15 +900,20 @@ class AgentLoop:
                                     feedback_notes.append(v_res.suggested_recovery)
                                     turn_rec.verification_notes.append(v_res.suggested_recovery)
 
-                    if turn_done_summary or turn_ask_text or turn_denied_reason or had_failed_verification:
+                    if (
+                        turn_done_summary is not None
+                        or turn_ask_text is not None
+                        or turn_denied_reason is not None
+                        or had_failed_verification
+                    ):
                         break
 
                 # Flush trailing command if stream completed cleanly (not truncated)
                 if (
                     not self.kill_switch.is_triggered
-                    and not turn_done_summary
-                    and not turn_ask_text
-                    and not turn_denied_reason
+                    and turn_done_summary is None
+                    and turn_ask_text is None
+                    and turn_denied_reason is None
                     and not had_failed_verification
                 ):
                     truncated = bool(getattr(getattr(self.llm, "last_stats", None), "truncated", False))
@@ -899,10 +929,10 @@ class AgentLoop:
                         )
                         actions_this_turn += 1
                         if status == "done":
-                            turn_done_summary = str(cmd.args.get("text", "Completed"))
+                            turn_done_summary = str(cmd.args.get("text") or "").strip() or "Completed"
                             break
                         if status == "ask":
-                            turn_ask_text = str(cmd.args.get("text", "Need clarification"))
+                            turn_ask_text = str(cmd.args.get("text") or "").strip() or "Need clarification"
                             break
                         if status == "stopped":
                             break
@@ -914,7 +944,7 @@ class AgentLoop:
                             turn_rec.verification_notes.append("uipi_blocked")
                             break
                         if status.startswith("denied:"):
-                            turn_denied_reason = status.split(":", 1)[1]
+                            turn_denied_reason = status.split(":", 1)[1].strip() or "Blocked by safety gate"
                             break
                         if status in ("stale_element", "missing_element", "bg_unsupported", "focus_not_found"):
                             had_failed_verification = True
@@ -955,6 +985,7 @@ class AgentLoop:
                                     consecutive_noops = 0
                                     if v_res.suggested_recovery:
                                         feedback_notes.append(v_res.suggested_recovery)
+                                        turn_rec.verification_notes.append(v_res.suggested_recovery)
 
                 turn_rec.llm_total_ms = (time.perf_counter() - t_llm) * 1000.0
             except Exception as exc:

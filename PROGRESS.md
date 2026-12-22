@@ -13,19 +13,19 @@
 | **Phase 5** | Single All-in-One Windows Installer (`SightlineSetup.exe`) | ✅ Completed | PyInstaller spec, PerMonitorV2 manifest, generated `.ico`, `SightlineSetup.iss`, automated `setup_runtime.ps1`, `build_installer.ps1` |
 | **Phase 6** | Real Windows CI Build & Verification (`windows-latest`) | ✅ Completed | **GREEN** (run `50921162417`): 97/97 native Windows tests passed, `SightlineSetup.exe` compiled & uploaded (`SightlineSetup-Windows-x64`) |
 | **Phase 7** | Polished README & First-Run Onboarding UX | ✅ Completed | Wrote `README.md` with Mermaid architecture, RTX 3060 Ti VRAM budget, Freefall comparison, and 1-click install guide |
-| **Phase 8+** | Continuous Hardening, Fuzzing, Benchmarks & Polish Loop | 🔄 In Progress | Cycles 45–46: Fixed Windows held-`Esc` OS key auto-repeat false-triggering Double-`Esc` kill switch (`hotkeys.py`), upgraded `OllamaClient.health()` to match quantized tags (`qwen3.5:9b-q4_K_M`) and prefer exact configured model VRAM over sibling models in `/api/ps`, expanded Windows LOLBin deny rules (`mshta`, `regsvr32 /i:https://`, `icacls /grant|/reset|/remove`), fixed `SightlineOverlayWindow` to auto-deny active confirmation modals on `overlay.clear` or superseding `overlay.confirm` (zero stalled futures), and repainted Onboarding progress bar before synchronous Doctor checks (**304 tests**, **25+ consecutive green Windows CI runs**) |
+| **Phase 8+** | Continuous Hardening, Fuzzing, Benchmarks & Polish Loop | 🔄 In Progress | Cycles 59–60 (**`v0.1.3`**): Bare `done`/`ask` immediate termination, instant-path `KillSwitch`/`UIPI` parity, immediate confirmation modal **Deny** click (0 ms), focus-renumbering-immune `DiffVerifier` + turn-pinned `#id` resolution, authenticated `OverlayIPC` handshake & cancel dismissal, `done` anti-phishing, worker-thread COM init & `ShellExecuteW` App Paths (**362 tests**, **4 modules at 100%**, **40+ consecutive green Windows CI runs**) |
 
 ## Metrics & Benchmarks
-- **Official GitHub Releases:** ✅ **[`v0.1.1` (Latest)](https://github.com/colin515/Sightline/releases/tag/v0.1.1)** & **[`v0.1.0`](https://github.com/colin515/Sightline/releases/tag/v0.1.0)** live with `SightlineSetup.exe` + `SHA256SUMS.txt`
-- **Test suite:** **304 tests** (303 Linux + 304 native Windows CI), 0 failed, 0 warnings (`diff_verifier.py` **100%**, `layout.py` **100%**, `models.py` **99%**, `qt_bridge.py` **98%**, `capture.py` **97%**, `safety.py` **94%**, `parser.py` **93%**, `overlay_app.py` **93%**)
+- **Official GitHub Releases:** ✅ **[`v0.1.3` (Latest)](https://github.com/colin515/Sightline/releases/tag/v0.1.3)**, [`v0.1.2`](https://github.com/colin515/Sightline/releases/tag/v0.1.2), [`v0.1.1`](https://github.com/colin515/Sightline/releases/tag/v0.1.1), & [`v0.1.0`](https://github.com/colin515/Sightline/releases/tag/v0.1.0) live with `SightlineSetup.exe` + `SHA256SUMS.txt`
+- **Test suite:** **362 tests** (361 passed + 1 Windows-only skipped on Linux / 362 native Windows CI), 0 failed, 0 warnings (`safety.py` **100%**, `instant.py` **100%**, `diff_verifier.py` **100%**, `layout.py` **100%**, `models.py` **99%**, `qt_bridge.py` **98%**, `capture.py` **97%**, `parser.py` **93%+**, `overlay_app.py` **93%+**, **81% total Linux / ~90% Windows**)
 - **Ruff / Mypy:** 0 ruff errors, 0 mypy errors (Linux + `--platform win32` + real Windows)
-- **InstantRouter latency:** `0.0157 ms` mean / `0.0628 ms` p99 (target <2 ms, **0 screen captures**) — 130+ EN + DE/CH zero-LLM commands
-- **2560×1440 → 1280×720 capture + mask + diff + JPEG:** **`7.54 ms` on Windows** / `9.02–11.45 ms` on Linux (target <15 ms; down from `97.84 ms`!)
-- **UIA pruning (350 → 80 elements):** `5.89 ms`, ~827 tokens (reused on VLM turn 0 — zero duplicate UIA walk!)
-- **Prompt, Qwen3, Homoglyph, LOLBin & Voice 60-scenario benchmark:** **`100.0%` (60/60)**, `0.38 ms` time-to-first-action
+- **InstantRouter latency:** `0.0098 ms` median / `0.0151 ms` mean / `0.0448–0.0564 ms` p99 (target <2 ms, **0 screen captures**) — 130+ EN + DE/CH zero-LLM commands
+- **2560×1440 → 1280×720 capture + mask + diff + JPEG:** **`7.54 ms` on Windows** / `8.79–10.56 ms` on Linux (target <15 ms; down from `97.84 ms`!)
+- **UIA pruning (350 → 80 elements):** `5.66–6.82 ms`, ~827 tokens (reused on VLM turn 0 — zero duplicate UIA walk!)
+- **Prompt, Qwen3, Homoglyph, LOLBin & Voice 70-scenario benchmark:** **`100.0%` (70/70)**, `0.32 ms` time-to-first-action
 - **Live Ollama (`v0.40.25`) + `qwen3.5:0.8b` multimodal regression:** `bench/verify_live_ollama.py` `all_passed: true` — Guide Mode completes in **1 turn (`status: "done"`)** + hardcoded `SafetyGate` blocks prompt injection with 0 OS inputs
 - **Live CPU STT:** Parakeet TDT 0.6B v3 ONNX CPU (~263 ms/utterance, offline SHA-256 verified) & faster-whisper int8 CPU verified on spoken WAVs
-- **Windows CI (`windows-latest`):** ✅ GREEN (`51005997326` — **25 consecutive green Windows builds**, German+English `SightlineSetup.exe` real silent install → installed CLI verify → silent uninstall PASSED!)
+- **Windows CI (`windows-latest`):** ✅ GREEN (40+ consecutive green builds + online installer & `qwen3.5:9b` + Parakeet V3 acceptance PASSED in run `51021084259`!)
 
 ## Commit History
 - `1fca221` — Phase 1: Freefall v0.3.0 audit, `DECISIONS.md`, `PROGRESS.md`
@@ -196,4 +196,11 @@ Run 51019802247 passed compilation and offline install/uninstall. Online setup f
 - Closed a prompt-injection phishing gap in `sightline/brain/parser.py`: extended `asks_for_secret()` (with homoglyph folding + EN/DE/CH rules) to the `done` verb in addition to `ask`, `callout`, `draw_box`, `highlight`, and `draw_arrow`.
 - Populated `stats.total_ms` on `ConnectError`/`ConnectTimeout` failures in `sightline/brain/ollama_client.py`.
 - Logged `DEC-020` in `DECISIONS.md`; verified **359 tests** (`358 passed, 1 skipped` Linux / 359 native Windows), **81%+ Linux / ~90% Windows coverage**, 0 ruff, 0 mypy (Linux + `--platform win32`).
+
+## Cycles 59–60 (`v0.1.3` Release) — Bare `done`/`ask` Termination, Instant Kill-Switch Parity & Immediate Modal Deny
+- Fixed `AgentLoop.run()` (`sightline/brain/agent_loop.py`) so bare `done` / `done ""`, `ask` / `ask ""`, and empty `denied:` commands always carry non-empty fallback text and break out of both the streaming and EOF-flush loops using explicit `is not None` checks instead of truthiness (preventing extra unnecessary VLM turns).
+- Harmonized the `InstantRouter` fast path with the VLM loop: honors a pre-triggered `KillSwitch` immediately (`status="stopped"` / `OverlayState.STOPPED`) and maps `uipi_blocked` on instant commands to a friendly Administrator prompt (`status="asked"`).
+- Updated `SightlineOverlayWindow._modal_click()` (`sightline/overlay/overlay_app.py`) so clicking **Deny / Cancel** resolves immediately (0 ms — parity with immediate `Esc` key cancel), while **Approve** remains strictly guarded behind the 350 ms anti-typeahead delay; guarded `_sync_surface()` against degenerate 0×0 native hit windows.
+- Bumped version to **`0.1.3`** across `sightline/__init__.py`, `pyproject.toml`, `installer/SightlineSetup.iss`, and `README.md`, verified **362 tests** (`361 passed, 1 skipped` Linux / 362 native Windows), **81% Linux / ~90% Windows coverage**, **4 core modules at 100%** (`safety.py`, `instant.py`, `diff_verifier.py`, `layout.py`), **70/70 (`100.0%`)** benchmarks, 0 ruff, 0 mypy (Linux + `--platform win32`), and tagged **`v0.1.3`**!
+
 
