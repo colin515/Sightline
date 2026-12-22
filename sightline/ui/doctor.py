@@ -77,6 +77,24 @@ def _detect_nvidia_gpu() -> tuple[str, int]:
         return ("", 0)
 
 
+def _get_env_with_registry_fallback(name: str) -> str:
+    """Return process env var, falling back to Windows HKCU\\Environment when unset in current shell."""
+    val = os.environ.get(name, "")
+    if val:
+        return val
+    if sys.platform == "win32":
+        try:
+            import winreg
+
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+                reg_val, _ = winreg.QueryValueEx(key, name)
+                if isinstance(reg_val, str):
+                    return reg_val.strip()
+        except OSError:
+            return ""
+    return ""
+
+
 async def run_doctor(config: SightlineConfig | None = None, offline: bool = False) -> DoctorReport:
     """Run comprehensive local diagnostics for Sightline."""
     cfg = config or SightlineConfig.load()
@@ -125,10 +143,10 @@ async def run_doctor(config: SightlineConfig | None = None, offline: bool = Fals
             )
         )
 
-    # 3. 8 GB VRAM Ollama environment optimization check
-    kv = os.environ.get("OLLAMA_KV_CACHE_TYPE", "")
-    num_par = os.environ.get("OLLAMA_NUM_PARALLEL", "")
-    max_mod = os.environ.get("OLLAMA_MAX_LOADED_MODELS", "")
+    # 3. 8 GB VRAM Ollama environment optimization check (process env + Windows HKCU\Environment)
+    kv = _get_env_with_registry_fallback("OLLAMA_KV_CACHE_TYPE")
+    num_par = _get_env_with_registry_fallback("OLLAMA_NUM_PARALLEL")
+    max_mod = _get_env_with_registry_fallback("OLLAMA_MAX_LOADED_MODELS")
     env_ok = (
         kv.lower() == cfg.ollama.expected_kv_cache_type
         and num_par == str(cfg.ollama.expected_num_parallel)

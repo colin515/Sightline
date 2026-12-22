@@ -47,6 +47,7 @@ class StreamStats:
     total_ms: float = 0.0
     eval_count: int = 0
     prompt_eval_count: int = 0
+    thinking_chars: int = 0
     truncated: bool = False
     thinking_enabled: bool = False
 
@@ -73,6 +74,7 @@ class OllamaClient:
         self.auto_restart = auto_restart
         self.last_stats = StreamStats()
         self._client: httpx.AsyncClient | None = None
+        self._restart_lock: asyncio.Lock | None = None
 
     def _get_client(self) -> httpx.AsyncClient:
         if self._client is None or self._client.is_closed:
@@ -100,40 +102,52 @@ class OllamaClient:
             return False
         if not any(h in self.config.base_url for h in ("127.0.0.1", "localhost", "::1")):
             return False
-        binary = find_ollama_binary()
-        if not binary:
-            return False
+        if self._restart_lock is None:
+            self._restart_lock = asyncio.Lock()
 
-        env = os.environ.copy()
-        env.setdefault("OLLAMA_KV_CACHE_TYPE", self.config.expected_kv_cache_type)
-        env.setdefault("OLLAMA_NUM_PARALLEL", str(self.config.expected_num_parallel))
-        env.setdefault("OLLAMA_MAX_LOADED_MODELS", str(self.config.expected_max_loaded_models))
-
-        try:
-            creation_flags = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
-            subprocess.Popen(
-                [binary, "serve"],
-                env=env,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                creationflags=creation_flags,
-            )
-        except OSError as exc:
-            logger.warning("Failed to relaunch Ollama automatically: %s", exc)
-            return False
-
-        client = self._get_client()
-        deadline = time.monotonic() + wait_s
-        while time.monotonic() < deadline:
+        async with self._restart_lock:
+            client = self._get_client()
+            # Re-check in case another concurrent task already restarted Ollama
             try:
-                resp = await client.get("/api/tags", timeout=1.5)
-                if resp.status_code == 200:
-                    logger.info("Recovered local Ollama service automatically.")
+                probe = await client.get("/api/tags", timeout=1.0)
+                if probe.status_code == 200:
                     return True
             except Exception:
                 pass
-            await asyncio.sleep(0.4)
-        return False
+
+            binary = find_ollama_binary()
+            if not binary:
+                return False
+
+            env = os.environ.copy()
+            env.setdefault("OLLAMA_KV_CACHE_TYPE", self.config.expected_kv_cache_type)
+            env.setdefault("OLLAMA_NUM_PARALLEL", str(self.config.expected_num_parallel))
+            env.setdefault("OLLAMA_MAX_LOADED_MODELS", str(self.config.expected_max_loaded_models))
+
+            try:
+                creation_flags = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
+                subprocess.Popen(
+                    [binary, "serve"],
+                    env=env,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=creation_flags,
+                )
+            except OSError as exc:
+                logger.warning("Failed to relaunch Ollama automatically: %s", exc)
+                return False
+
+            deadline = time.monotonic() + wait_s
+            while time.monotonic() < deadline:
+                try:
+                    resp = await client.get("/api/tags", timeout=1.5)
+                    if resp.status_code == 200:
+                        logger.info("Recovered local Ollama service automatically.")
+                        return True
+                except Exception:
+                    pass
+                await asyncio.sleep(0.4)
+            return False
 
     async def warm_up(self) -> bool:
         """Speculatively load `qwen3.5:9b` into VRAM while user is speaking (zero token generation)."""
@@ -226,6 +240,9 @@ class OllamaClient:
                             raise OllamaError(f"Ollama error: {err}")
 
                         msg = chunk.get("message") or {}
+                        think_delta = msg.get("thinking") or ""
+                        if think_delta:
+                            stats.thinking_chars += len(think_delta)
                         delta = msg.get("content") or ""
                         if delta:
                             if not yielded_any:

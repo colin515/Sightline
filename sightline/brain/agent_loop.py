@@ -908,6 +908,29 @@ class AgentLoop:
                 feedback_notes.append("No valid command emitted. Emit a valid command line or `done`.")
                 next_turn_thinking = True
                 consecutive_noops += 1
+            elif (
+                active_mode == OperationMode.GUIDE
+                and turn_done_summary is None
+                and not had_failed_verification
+                and any(
+                    a.startswith(("draw_box", "draw_arrow", "highlight", "callout"))
+                    for a in turn_rec.actions_executed
+                )
+            ):
+                # Guide Mode does not mutate the desktop; once clean annotations are drawn,
+                # complete immediately instead of wasting a redundant 2nd VLM turn just for `done`.
+                await self.overlay.set_status(OverlayState.IDLE, active_mode.value, "")
+                res = TaskResult(
+                    status="done",
+                    summary=f"Displayed {len(turn_rec.actions_executed)} Guide overlay annotation(s).",
+                    mode=active_mode,
+                    turns=turn_idx + 1,
+                    actions_run=action_history,
+                    turn_records=turn_records,
+                    elapsed_ms=(time.perf_counter() - t_start) * 1000.0,
+                )
+                self._write_telemetry(goal, res)
+                return res
             elif active_mode == OperationMode.GUIDE and turn_done_summary is None:
                 feedback_notes.append(
                     'Annotations are now visible on screen. Emit `done "..."` now if finished (do not repeat previous annotations).'
