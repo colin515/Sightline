@@ -5,7 +5,7 @@
     "intersections": 0,
     "clipped_cards": 0
   },
-  "01_guide_mode_crowded.png": [
+  "01_guide_mode_crowded_matte.png": [
     1440,
     900,
     206
@@ -15,7 +15,7 @@
     "intersections": 0,
     "clipped_cards": 0
   },
-  "02_dry_run_preview.png": [
+  "02_dry_run_preview_matte.png": [
     1440,
     900,
     166
@@ -25,7 +25,7 @@
     "intersections": 0,
     "clipped_cards": 0
   },
-  "03_drive_mode_active.png": [
+  "03_drive_mode_active_matte.png": [
     1440,
     900,
     161
@@ -36,7 +36,7 @@
     "intersections": 0,
     "clipped_cards": 0
   },
-  "04_safety_confirm_modal.png": [
+  "04_safety_confirm_modal_matte.png": [
     1440,
     900,
     186
@@ -46,7 +46,7 @@
     "intersections": 0,
     "clipped_cards": 0
   },
-  "09_collision_stress_test.png": [
+  "09_collision_stress_test_matte.png": [
     1440,
     900,
     166
@@ -56,7 +56,7 @@
     "intersections": 0,
     "clipped_labels": 0
   },
-  "05_settings_model_vram.png": [
+  "05_settings_model_vram_matte.png": [
     820,
     510,
     105
@@ -66,7 +66,7 @@
     "intersections": 0,
     "clipped_labels": 0
   },
-  "06_settings_voice_hotkeys.png": [
+  "06_settings_voice_hotkeys_matte.png": [
     820,
     510,
     70
@@ -91,7 +91,7 @@
     "intersections": 0,
     "clipped_labels": 0
   },
-  "07_onboarding_doctor.png": [
+  "07_onboarding_doctor_matte.png": [
     940,
     620,
     170
@@ -116,12 +116,12 @@
     "intersections": 0,
     "clipped_cards": 0
   },
-  "08_dpi_scaling_matrix.png": [
+  "08_dpi_scaling_matrix_matte.png": [
     2480,
     520,
     128
   ],
-  "10_test_results_dashboard.png": [
+  "10_test_results_dashboard_matte.png": [
     1100,
     590,
     91

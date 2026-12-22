@@ -123,40 +123,40 @@ Run `python -m scripts.verify` and then `python -m scripts.capture_all_previews`
 
 ### Guide mode crowded
 
-![Guide mode crowded](docs/previews/01_guide_mode_crowded.png)
+![Guide mode crowded](docs/previews/01_guide_mode_crowded_matte.png)
 
 ### Dry run preview
 
-![Dry run preview](docs/previews/02_dry_run_preview.png)
+![Dry run preview](docs/previews/02_dry_run_preview_matte.png)
 
 ### Drive mode active
 
-![Drive mode active](docs/previews/03_drive_mode_active.png)
+![Drive mode active](docs/previews/03_drive_mode_active_matte.png)
 
 ### Safety confirm modal
 
-![Safety confirm modal](docs/previews/04_safety_confirm_modal.png)
+![Safety confirm modal](docs/previews/04_safety_confirm_modal_matte.png)
 
 ### Settings model VRAM
 
-![Settings model VRAM](docs/previews/05_settings_model_vram.png)
+![Settings model VRAM](docs/previews/05_settings_model_vram_matte.png)
 
 ### Settings voice hotkeys
 
-![Settings voice hotkeys](docs/previews/06_settings_voice_hotkeys.png)
+![Settings voice hotkeys](docs/previews/06_settings_voice_hotkeys_matte.png)
 
 ### Onboarding doctor
 
-![Onboarding doctor](docs/previews/07_onboarding_doctor.png)
+![Onboarding doctor](docs/previews/07_onboarding_doctor_matte.png)
 
 ### DPI scaling matrix
 
-![DPI scaling matrix](docs/previews/08_dpi_scaling_matrix.png)
+![DPI scaling matrix](docs/previews/08_dpi_scaling_matrix_matte.png)
 
 ### Collision stress test
 
-![Collision stress test](docs/previews/09_collision_stress_test.png)
+![Collision stress test](docs/previews/09_collision_stress_test_matte.png)
 
 ### Test results dashboard
 
-![Test results dashboard](docs/previews/10_test_results_dashboard.png)
+![Test results dashboard](docs/previews/10_test_results_dashboard_matte.png)

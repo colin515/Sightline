@@ -45,7 +45,7 @@ def canvas(w, h):
 
 
 def save(n, im):
-    path = out / f"{n:02}_{names[n - 1]}.png"
+    path = out / f"{n:02}_{names[n - 1]}_matte.png"
     assert im.save(str(path))
     loaded = QImage(str(path))
     assert loaded.size() == im.size()
