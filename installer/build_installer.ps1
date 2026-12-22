@@ -15,9 +15,11 @@ Push-Location $RepoRoot
 try {
     Write-Host "[1/4] Generating Windows multi-resolution icon..." -ForegroundColor Cyan
     python installer/generate_icon.py
+    if ($LASTEXITCODE -ne 0) { throw "generate_icon.py failed with exit code $LASTEXITCODE" }
 
     Write-Host "[2/4] Packaging self-contained Sightline.exe with PyInstaller..." -ForegroundColor Cyan
     python -m PyInstaller --noconfirm --clean installer/sightline.spec
+    if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed with exit code $LASTEXITCODE" }
 
     $exePath = Join-Path $RepoRoot "dist\Sightline\Sightline.exe"
     $cliPath = Join-Path $RepoRoot "dist\Sightline\SightlineCLI.exe"
@@ -58,7 +60,7 @@ try {
     $sizeMb = [math]::Round((Get-Item $setupExe).Length / 1MB, 1)
     $hash = (Get-FileHash $setupExe -Algorithm SHA256).Hash
     $sumsPath = Join-Path $RepoRoot "installer\output\SHA256SUMS.txt"
-    "$hash  SightlineSetup.exe" | Out-File -FilePath $sumsPath -Encoding ascii -NoNewline
+    "$hash  SightlineSetup.exe" | Out-File -FilePath $sumsPath -Encoding ascii
     Write-Host "SUCCESS: Built $setupExe (${sizeMb} MB) | SHA256: $hash" -ForegroundColor Green
 } finally {
     Pop-Location

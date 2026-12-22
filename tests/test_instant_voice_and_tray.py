@@ -25,6 +25,14 @@ from sightline.ui.tray import SightlineTrayApp
         ("Sightline, stop!", "done", "chrome.exe"),
         ("Also, zoom in.", "hotkey", "chrome.exe"),
         ("Bitte zurück.", "hotkey", "chrome.exe"),
+        ("Öffne Chrome", "focus", "explorer.exe"),
+        ("Starte Spotify bitte!", "focus", "explorer.exe"),
+        ("Vollbild", "hotkey", "chrome.exe"),
+        ("Bildschirmfoto", "hotkey", "explorer.exe"),
+        ("Zwischenablage", "hotkey", "notepad.exe"),
+        ("Vergrössern", "hotkey", "chrome.exe"),
+        ("Wechsle zu Tab 3", "hotkey", "chrome.exe"),
+        ("Drücke Ctrl+Shift+T", "hotkey", "chrome.exe"),
     ],
 )
 def test_instant_router_handles_natural_en_and_de_voice_fillers(
@@ -45,6 +53,8 @@ def test_instant_router_handles_natural_en_and_de_voice_fillers(
         "Open demo_recording.mp4 in VLC",
         "Search for RTX 3060 Ti benchmarks",
         "Erkläre mir dieses Fenster und markiere die Suchleiste",
+        "Öffne YouTube Einstellungen",
+        "Öffne die Datei bericht.pdf",
     ],
 )
 def test_instant_router_never_hijacks_complex_vlm_goals(complex_goal: str) -> None:
@@ -57,9 +67,12 @@ def test_instant_router_scroll_memory_repeat_and_expiry() -> None:
     c1 = router.match("scroll down 6", now=10.0)
     assert c1 is not None and c1[0].args == {"direction": "down", "amount": 6}
 
-    # "more" within 15s repeats down 6
+    # "more" and German "weiter scrollen" within 15s repeat down 6
     c2 = router.match("more", now=14.0)
     assert c2 is not None and c2[0].args == {"direction": "down", "amount": 6}
+
+    c2_de = router.match("weiter scrollen", now=16.0)
+    assert c2_de is not None and c2_de[0].args == {"direction": "down", "amount": 6}
 
     # "a little more" halves amount
     c3 = router.match("a little more", now=18.0)

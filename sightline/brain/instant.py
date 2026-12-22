@@ -207,6 +207,15 @@ EXACT_COMMANDS: dict[str, tuple[str, dict[str, object], bool]] = {
     "desktop anzeigen": ("hotkey", {"keys": ["win", "d"]}, False),
     "fenster schließen": ("hotkey", {"keys": ["alt", "f4"]}, False),
     "fenster schliessen": ("hotkey", {"keys": ["alt", "f4"]}, False),
+    "vollbild": ("hotkey", {"keys": ["f11"]}, False),
+    "screenshot": ("hotkey", {"keys": ["win", "shift", "s"]}, False),
+    "bildschirmfoto": ("hotkey", {"keys": ["win", "shift", "s"]}, False),
+    "zwischenablage": ("hotkey", {"keys": ["win", "v"]}, False),
+    "vergrößern": ("hotkey", {"keys": ["ctrl", "plus"]}, False),
+    "vergrössern": ("hotkey", {"keys": ["ctrl", "plus"]}, False),
+    "verkleinern": ("hotkey", {"keys": ["ctrl", "minus"]}, False),
+    "windows einstellungen": ("hotkey", {"keys": ["win", "i"]}, False),
+    "task manager öffnen": ("hotkey", {"keys": ["ctrl", "shift", "esc"]}, False),
 }
 
 _SCROLL_RE = re.compile(
@@ -219,16 +228,17 @@ _DE_SCROLL_RE = re.compile(
     re.IGNORECASE,
 )
 _REPEAT_SCROLL_RE = re.compile(
-    r"^(?:scroll\s+more|keep\s+scrolling|a\s+little\s+more|more)$",
+    r"^(?:scroll\s+more|keep\s+scrolling|a\s+little\s+more|more|"
+    r"weiter\s+scrollen|noch\s+mehr|ein\s+bisschen\s+weiter)$",
     re.IGNORECASE,
 )
-_TAB_NUM_RE = re.compile(r"^(?:go\s+to|switch\s+to|open)?\s*tab\s+([1-8])$", re.IGNORECASE)
+_TAB_NUM_RE = re.compile(r"^(?:go\s+to|switch\s+to|open|gehe\s+zu|wechsle\s+zu)?\s*tab\s+([1-8])$", re.IGNORECASE)
 _OPEN_APP_RE = re.compile(
-    r"^(?:open|launch|switch\s+to|focus)\s+(?:the\s+|my\s+)?([a-z0-9][a-z0-9 ._-]{0,38})$",
+    r"^(?:open|launch|switch\s+to|focus|öffne|starte|wechsle\s+zu)\s+(?:the\s+|my\s+|den\s+|die\s+|das\s+)?([a-z0-9äöüß][a-z0-9äöüß ._-]{0,38})$",
     re.IGNORECASE,
 )
 _PRESS_HOTKEY_RE = re.compile(
-    r"^(?:press|hit|hotkey)\s+([a-z0-9_+-]+(?:\s*\+\s*[a-z0-9_+-]+)*)$",
+    r"^(?:press|hit|hotkey|drücke|druecke)\s+([a-z0-9_+-]+(?:\s*\+\s*[a-z0-9_+-]+)*)$",
     re.IGNORECASE,
 )
 
@@ -257,6 +267,14 @@ _FORBIDDEN_OPEN_TARGETS = frozenset(
         "inbox",
         "notifications",
         "extensions",
+        "einstellungen",
+        "menü",
+        "seite",
+        "datei",
+        "ordner",
+        "konto",
+        "profil",
+        "fenster",
     }
 )
 
@@ -286,6 +304,15 @@ _UI_SUBTARGET_WORDS = frozenset(
         "history",
         "downloads",
         "bookmarks",
+        "einstellungen",
+        "menü",
+        "seite",
+        "datei",
+        "ordner",
+        "konto",
+        "profil",
+        "verlauf",
+        "lesezeichen",
     }
 )
 

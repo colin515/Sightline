@@ -279,3 +279,82 @@ async def test_e2e_f_norm1000_clicking_on_multi_monitor_negative_coordinates() -
 
     assert res.status == "done"
     assert clicked_ok["hit"] is True
+
+
+@pytest.mark.asyncio
+async def test_e2e_g_multi_field_german_form_with_windows_path_and_password_mask() -> None:
+    """Scenario G: Multi-step German form triggers think=True on turn 0, preserves Windows path, masks passwords."""
+    desk = SimulatedDesktop(window_title="Backup Einstellungen", process_name="backup.exe", page_name="form")
+    saved = {"ok": False}
+    desk.widgets = [
+        SimWidget(1, "edit", "Name", Rect(300, 200, 400, 40)),
+        SimWidget(2, "edit", "Zielpfad", Rect(300, 270, 400, 40)),
+        SimWidget(3, "edit", "Passwort", Rect(300, 340, 400, 40), value="TopSecret99", is_password=True),
+        SimWidget(
+            4,
+            "button",
+            "Speichern",
+            Rect(300, 420, 160, 44),
+            on_click=lambda d: (saved.__setitem__("ok", True), setattr(d, "page_name", "saved")),
+        ),
+    ]
+    llm = ScriptedLLMClient(
+        [
+            'type "Zürich Backup" target=#1\n'
+            r'type "C:\\Users\\colin\\notes\\todo.txt" target=#2' + "\n"
+            "click #4\n"
+            'done "Backup-Einstellungen gespeichert"\n',
+        ]
+    )
+    agent = AgentLoop(SightlineConfig(telemetry_enabled=False), llm, desk, desk, desk, NullOverlayBridge())
+    res = await agent.run(
+        "Fülle Name und Zielpfad aus und dann klicke Speichern",
+        mode=OperationMode.DRIVE,
+    )
+    assert res.status == "done"
+    assert saved["ok"] is True
+    assert llm.calls[0]["enable_thinking"] is True
+    assert desk.widgets[0].value == "Zürich Backup"
+    assert desk.widgets[1].value == r"C:\Users\colin\notes\todo.txt"
+    # Password value is never leaked into the prompt UIA table!
+    assert "TopSecret99" not in llm.calls[0]["user_prompt"]
+    assert "[PASSWORD]" in llm.calls[0]["user_prompt"]
+
+
+@pytest.mark.asyncio
+async def test_e2e_h_background_mode_uia_workflow_without_physical_mouse() -> None:
+    """Scenario H: Background mode completes search + click strictly via UIA patterns with zero cursor hijacking."""
+    submitted: list[str] = []
+    desk = SimulatedDesktop(window_title="Docs - Edge", process_name="msedge.exe", page_name="docs")
+    desk.widgets = [
+        SimWidget(
+            1,
+            "search",
+            "Search docs",
+            Rect(500, 80, 360, 40),
+            supports_value=True,
+            on_submit=lambda d, v: (submitted.append(v), setattr(d, "page_name", f"found:{v}")),
+        ),
+        SimWidget(
+            2,
+            "button",
+            "Apply Filter",
+            Rect(880, 80, 140, 40),
+            supports_invoke=True,
+            on_click=lambda d: setattr(d, "page_name", "filtered"),
+        ),
+    ]
+    llm = ScriptedLLMClient(
+        [
+            'type "UIA patterns" submit=true target=#1\nclick #2\ndone "Filtered docs in background"\n',
+        ]
+    )
+    agent = AgentLoop(SightlineConfig(telemetry_enabled=False), llm, desk, desk, desk, NullOverlayBridge())
+    res = await agent.run("Search UIA patterns and apply filter", mode=OperationMode.BACKGROUND)
+    assert res.status == "done"
+    assert submitted == ["UIA patterns"]
+    assert desk.page_name == "filtered"
+    assert any(ev.startswith("bg_set_value(#1") for ev in desk.events_log)
+    assert any(ev == "bg_invoke(#2)" for ev in desk.events_log)
+    assert not any(ev.startswith(("click(", "double_click(", "type(")) for ev in desk.events_log)
+
