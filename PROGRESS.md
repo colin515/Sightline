@@ -212,5 +212,12 @@ Run 51019802247 passed compilation and offline install/uninstall. Online setup f
 - Fixed an OS audio handle leak in `PushToTalkRecorder.start()` (`sightline/voice/stt.py`): explicitly closes the PortAudio `InputStream` if `stream.start()` raises (e.g., WASAPI device busy).
 - Verified **365 tests** (`364 passed, 1 skipped` Linux / 365 native Windows), 0 ruff, 0 mypy (Linux + `--platform win32`).
 
+## Cycles 63–64 — Primary-Monitor Physical Demo Centering, Palette Re-Entrancy & Settings Diagnostics Guard
+- Fixed `SightlineTrayApp.trigger_guide_demo()` (`sightline/ui/tray.py`) to center the Guide Mode showcase in physical pixels on the primary monitor (`overlay._monitors[0]` fallback `_virtual_rect`) instead of Qt logical `overlay.geometry()`, preventing top-left drift at 150%–200% DPI and bezel-splitting on multi-monitor setups.
+- Added a re-entrancy guard (`_active_palette`) to `SightlineTrayApp.show_command_palette()` so pressing `Ctrl+Shift+Space` (or double-clicking the tray icon) twice raises and focuses the open palette instead of stacking duplicate modal windows.
+- Guarded `SettingsDialog._copy()` against active asyncio loops and null clipboards, and stopped `_state_timer` cleanly in `SightlineTrayApp._quit()`.
+- Verified **367 tests** (`366 passed, 1 skipped` Linux / 367 native Windows), 0 ruff, 0 mypy (Linux + `--platform win32`).
+
+
 
 

@@ -86,3 +86,54 @@ def test_tray_icon_onboarding_settings_and_guide_demo(qt_app: QApplication, tmp_
     overlay.close()
     overlay.deleteLater()
     qt_app.processEvents()
+
+
+def test_tray_guide_demo_centers_on_primary_physical_monitor_and_palette_reentrancy(
+    qt_app: QApplication, tmp_path: Path
+) -> None:
+    from sightline.ui.tray import CommandPaletteDialog
+
+    cfg = SightlineConfig(data_dir=tmp_path)
+    # Multi-monitor virtual desktop spanning left (-1920..0) + primary (0..2560)
+    overlay = SightlineOverlayWindow(virtual_rect=Rect(-1920, 0, 4480, 1440))
+    overlay._monitors = [Rect(0, 0, 2560, 1440), Rect(-1920, 0, 1920, 1080)]
+    tray = SightlineTrayApp(cfg, overlay)
+    try:
+        tray.trigger_guide_demo()
+        demo_box = next(it for it in overlay.active_items if it.item_id == "demo-box")
+        assert demo_box.rect is not None
+        # Must center on primary monitor (1280, 720), NOT on the bezel split (320, 720)!
+        assert demo_box.rect.center_x == 1280
+        assert demo_box.rect.center_y == 720
+
+        # Re-entrancy guard: if a palette is already active, show_command_palette focuses it without stacking
+        existing = CommandPaletteDialog(OperationMode.GUIDE)
+        tray._active_palette = existing
+        tray.show_command_palette()
+        assert tray._active_palette is existing
+        existing.close()
+        existing.deleteLater()
+        tray._active_palette = None
+    finally:
+        tray._state_timer.stop()
+        tray.tray.hide()
+        tray.tray.deleteLater()
+        overlay.close()
+        overlay.deleteLater()
+        qt_app.processEvents()
+
+
+@pytest.mark.asyncio
+async def test_settings_dialog_copy_defers_safely_in_active_async_loop(
+    qt_app: QApplication, tmp_path: Path
+) -> None:
+    cfg = SightlineConfig(data_dir=tmp_path)
+    sdlg = SettingsDialog(cfg)
+    try:
+        sdlg._copy()
+        assert "deferred" in sdlg.diag_label.text().lower()
+    finally:
+        sdlg.close()
+        sdlg.deleteLater()
+        qt_app.processEvents()
+

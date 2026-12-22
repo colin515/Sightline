@@ -357,8 +357,16 @@ class SettingsDialog(QDialog):
             self.hotkey_edit.setText(keys)
 
     def _copy(self) -> None:
+        try:
+            asyncio.get_running_loop()
+            self.diag_label.setText("Diagnostics copy deferred while async loop active.")
+            return
+        except RuntimeError:
+            pass
         report = asyncio.run(run_doctor(self.config, offline=False))
-        QApplication.clipboard().setText(json.dumps(report.to_dict(), indent=2))
+        clip = QApplication.clipboard()
+        if clip is not None:
+            clip.setText(json.dumps(report.to_dict(), indent=2))
         self.diag_label.setText("Copied local diagnostics to the clipboard.")
 
     def refresh_vram_status(self, offline: bool = False) -> None:
@@ -450,6 +458,7 @@ class SightlineTrayApp:
         self._on_settings_saved = on_settings_saved
         self._on_quit = on_quit
         self._current_mode = config.safety.default_mode
+        self._active_palette: CommandPaletteDialog | None = None
 
         self.tray = QSystemTrayIcon(build_sightline_icon())
         self.tray.setToolTip(f"{__app_name__} v{__version__} ({self._current_mode.value})")
@@ -524,12 +533,21 @@ class SightlineTrayApp:
             self.show_command_palette()
 
     def show_command_palette(self) -> None:
+        if self._active_palette is not None:
+            self._active_palette.raise_()
+            self._active_palette.activateWindow()
+            self._active_palette.input_edit.setFocus()
+            return
         dlg = CommandPaletteDialog(self._current_mode)
-        dlg.raise_()
-        dlg.activateWindow()
-        dlg.input_edit.setFocus()
-        if dlg.exec() and dlg.command_text and self._on_submit_command is not None:
-            self._on_submit_command(dlg.command_text)
+        self._active_palette = dlg
+        try:
+            dlg.raise_()
+            dlg.activateWindow()
+            dlg.input_edit.setFocus()
+            if dlg.exec() and dlg.command_text and self._on_submit_command is not None:
+                self._on_submit_command(dlg.command_text)
+        finally:
+            self._active_palette = None
 
     def set_mode(self, mode: OperationMode) -> None:
         self._current_mode = mode
@@ -546,9 +564,13 @@ class SightlineTrayApp:
             self._on_mode_change(mode)
 
     def trigger_guide_demo(self) -> None:
-        """Draw a crisp interactive Guide Mode showcase directly on the overlay."""
-        g = self.overlay.geometry()
-        cx, cy = g.x() + g.width() // 2, g.y() + g.height() // 2
+        """Draw a crisp interactive Guide Mode showcase centered in physical pixels on primary display."""
+        target_rect = (
+            self.overlay._monitors[0]
+            if self.overlay._monitors
+            else self.overlay._virtual_rect
+        )
+        cx, cy = target_rect.center_x, target_rect.center_y
         box = Rect(cx - 180, cy - 70, 360, 140)
         self.overlay.apply_ipc_message(
             {
@@ -597,6 +619,7 @@ class SightlineTrayApp:
                 self._on_settings_saved(self.config)
 
     def _quit(self) -> None:
+        self._state_timer.stop()
         self.tray.hide()
         if self._on_quit is not None:
             self._on_quit()
