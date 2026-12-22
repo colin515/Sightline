@@ -435,7 +435,8 @@ def test_desktop_runtime_ptt_flow_mic_error_and_preload(tmp_path: Path) -> None:
         assert rt.preload_local_stt_if_present() is False
         model_dir = tmp_path / "parakeet-tdt-0.6b-v3"
         model_dir.mkdir(parents=True)
-        (model_dir / "encoder-model.int8.onnx").write_bytes(b"fake")
+        for name in ("encoder-model.int8.onnx", "decoder_joint-model.int8.onnx", "config.json", "vocab.txt"):
+            (model_dir / name).write_bytes(b"fake")
         loaded = {"called": False}
         stt.load = lambda: (loaded.__setitem__("called", True) or "parakeet_onnx_cpu")  # type: ignore[method-assign]
         assert rt.preload_local_stt_if_present() is True

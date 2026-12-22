@@ -200,4 +200,4 @@ class GlobalHotkeyListener:
             try:
                 listener.stop()
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("Hotkey cleanup failed", exc_info=True)

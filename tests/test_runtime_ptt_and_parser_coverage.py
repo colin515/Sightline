@@ -47,10 +47,11 @@ class TestDesktopRuntimePTTLifecycle:
         llm = ScriptedLLMClient(['draw_box #1 "Settings" green 4000\ndone "Shown"\n'])
         overlay = NullOverlayBridge()
 
-        # Place a dummy .onnx file so preload_local_stt_if_present triggers background preload
+        # Place a complete dummy speech pack so preload_local_stt_if_present triggers background preload
         stt_dir = tmp_path / "models" / "stt" / "parakeet-tdt-0.6b-v3"
         stt_dir.mkdir(parents=True)
-        (stt_dir / "encoder-model.int8.onnx").write_bytes(b"fake")
+        for name in ("encoder-model.int8.onnx", "decoder_joint-model.int8.onnx", "config.json", "vocab.txt"):
+            (stt_dir / name).write_bytes(b"fake")
 
         fake_stt = _FakeSTT(
             TranscriptionResult(text="Highlight settings", backend="parakeet_onnx_cpu", elapsed_ms=12.0)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import logging
 import math
 import sys
 import time
@@ -92,17 +93,6 @@ class ConfirmationModalState:
     deny_rect: Rect = field(default_factory=lambda: Rect(0, 0, 1, 1))
     card_rect: Rect = field(default_factory=lambda: Rect(0, 0, 1, 1))
 
-
-STATE_COLORS: dict[OverlayState, str] = {
-    OverlayState.IDLE: "#64748B",
-    OverlayState.LISTENING: "#38BDF8",
-    OverlayState.THINKING: "#A855F7",
-    OverlayState.ACTING: "#22C55E",
-    OverlayState.GUIDE: "#22C55E",
-    OverlayState.CONFIRM: ALERT,
-    OverlayState.STOPPED: "#EF4444",
-    OverlayState.ERROR: "#EF4444",
-}
 
 MODE_BORDER_COLORS = ACCENTS
 
@@ -308,7 +298,7 @@ class SightlineOverlayWindow(QWidget):
             set_aff.restype = wintypes.BOOL
             set_aff(hwnd, WDA_EXCLUDEFROMCAPTURE)
         except Exception:
-            pass
+            logging.getLogger(__name__).debug("Failed to apply native overlay flags", exc_info=True)
 
     def showEvent(self, event: Any) -> None:
         super().showEvent(event)
@@ -336,6 +326,8 @@ class SightlineOverlayWindow(QWidget):
                 self._status_state = OverlayState.IDLE
             self._status_mode = str(data.get("mode", self._status_mode))
             self._status_text = str(data.get("text", ""))
+            if self._status_state != OverlayState.IDLE and not self._anim_timer.isActive():
+                self._anim_timer.start()
             self.update()
             return
 
@@ -362,7 +354,7 @@ class SightlineOverlayWindow(QWidget):
                 kind=kind,
                 created_at=ts,
                 duration_ms=int(data.get("duration_ms", default_dur)),
-                color=str(data.get("color", "#38BDF8")),
+                color=ACCENTS["dry_run"] if is_dashed else str(data.get("color", ACCENTS.get(self._status_mode, ACCENTS["guide"]))),
                 text=text,
                 rect=Rect.from_dict(data["rect"]) if data.get("rect") else None,
                 x1=int(data.get("x1", data.get("x", 0))),
@@ -505,7 +497,7 @@ class SightlineOverlayWindow(QWidget):
         if self._confirm_modal is not None:
             if (now - self._confirm_modal.created_at) >= self._confirm_modal.timeout_s:
                 self.resolve_confirmation(False)
-        if not self._items and self._confirm_modal is None:
+        if not self._items and self._confirm_modal is None and self._status_state not in (OverlayState.ACTING,OverlayState.THINKING,OverlayState.LISTENING):
             self._anim_timer.stop()
         self.update()
 
@@ -542,6 +534,7 @@ class SightlineOverlayWindow(QWidget):
             surface._last_rect = new_rect
         if not surface.isVisible():
             surface.show()
+            _native_geometry(surface,new_rect)
             if modal:
                 surface.activateWindow()
                 surface.setFocus()
@@ -778,7 +771,6 @@ class SightlineOverlayWindow(QWidget):
         )
 
     def _paint_status_pill(self, painter: QPainter, bounds: Rect, ts: float) -> None:
-        dot_color = QColor(STATE_COLORS.get(self._status_state, "#64748B"))
         mode_tag = self._status_mode.upper().replace("_", "-")
         active_hint = (
             "  [Esc×2]"
@@ -801,7 +793,7 @@ class SightlineOverlayWindow(QWidget):
         else:
             px, py = screen.center_x - pill_w // 2, screen.y + 12
         placed = clamp_rect_to_bounds(Rect(px, py, pill_w, pill_h), screen)
-        px, py = placed.x, placed.y
+        px, py, pill_w = placed.x, placed.y, placed.width
         label = fm.elidedText(label, Qt.TextElideMode.ElideRight, pill_w - 44)
 
         border_hex = (

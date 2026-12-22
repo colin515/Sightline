@@ -56,6 +56,15 @@ class OllamaError(RuntimeError):
     """Raised when local Ollama returns an unrecoverable API or transport error."""
 
 
+def is_local_endpoint(url: str) -> bool:
+    try:
+        parsed = httpx.URL(url)
+        return (parsed.scheme in {"http","https"} and parsed.host in {"localhost","127.0.0.1","::1"}
+                and not parsed.userinfo and not parsed.query and not parsed.fragment)
+    except (httpx.InvalidURL, ValueError):
+        return False
+
+
 class OllamaClient:
     """100% local Ollama client for `qwen3.5:9b` using native `/api/chat`, `/api/tags`, and `/api/ps`.
 
@@ -77,6 +86,8 @@ class OllamaClient:
         self._restart_lock: asyncio.Lock | None = None
 
     def _get_client(self) -> httpx.AsyncClient:
+        if not is_local_endpoint(self.config.base_url):
+            raise OllamaError("Only a local Ollama endpoint is allowed")
         if self._client is None or self._client.is_closed:
             timeout = httpx.Timeout(
                 connect=self.config.connect_timeout_s,
@@ -100,10 +111,7 @@ class OllamaClient:
         """Attempt to restart local `ollama serve` with 8 GB VRAM env vars if Ollama crashed mid-session."""
         if not self.auto_restart:
             return False
-        from urllib.parse import urlparse
-
-        host = (urlparse(self.config.base_url).hostname or "").lower()
-        if host not in {"127.0.0.1", "localhost", "::1"}:
+        if not is_local_endpoint(self.config.base_url):
             return False
         if self._restart_lock is None:
             self._restart_lock = asyncio.Lock()
@@ -157,7 +165,6 @@ class OllamaClient:
 
     async def warm_up(self) -> bool:
         """Speculatively load `qwen3.5:9b` into VRAM while user is speaking (zero token generation)."""
-        client = self._get_client()
         payload = {
             "model": self.config.model,
             "messages": [],
@@ -165,7 +172,7 @@ class OllamaClient:
             "stream": False,
         }
         try:
-            resp = await client.post("/api/chat", json=payload, timeout=15.0)
+            resp = await self._get_client().post("/api/chat", json=payload, timeout=15.0)
             return resp.status_code == 200
         except Exception as exc:
             logger.debug("Speculative Ollama warm-up skipped: %s", exc)
@@ -299,7 +306,6 @@ class OllamaClient:
 
     async def health(self) -> dict[str, Any]:
         """Inspect Ollama reachability, installed models, VRAM residency (`/api/ps`), and env vars."""
-        client = self._get_client()
         info: dict[str, Any] = {
             "reachable": False,
             "base_url": self.config.base_url,
@@ -317,6 +323,7 @@ class OllamaClient:
             },
         }
         try:
+            client = self._get_client()
             tags_resp = await client.get("/api/tags", timeout=5.0)
             if tags_resp.status_code != 200:
                 return info
@@ -347,16 +354,8 @@ class OllamaClient:
                     }
                     for m in ps_models
                 ]
-                matched = next(
-                    (m for m in info["loaded_models"] if _matches_configured(m["name"])),
-                    None,
-                )
-                if matched is None:
-                    family = target.split(":")[0]
-                    matched = next(
-                        (m for m in info["loaded_models"] if m["name"].lower().split(":")[0] == family),
-                        None,
-                    )
+                matches = [m for m in info["loaded_models"] if _matches_configured(m["name"])]
+                matched = min(matches, key=lambda m: m["name"].lower() != target, default=None)
                 if matched is not None:
                     info["total_bytes"] = matched["size"]
                     info["vram_bytes"] = matched["size_vram"]

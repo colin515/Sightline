@@ -15,6 +15,7 @@ from typing import Any
 from sightline import __version__
 from sightline.brain.ollama_client import OllamaClient
 from sightline.config import SightlineConfig
+from sightline.voice.stt import parakeet_ready
 from sightline.win32.dpi import ensure_dpi_aware, list_monitors
 
 
@@ -237,7 +238,7 @@ async def run_doctor(config: SightlineConfig | None = None, offline: bool = Fals
     parakeet_dir = cfg.voice.models_dir / "parakeet-tdt-0.6b-v3"
     parakeet_files = list(parakeet_dir.glob("*.onnx")) if parakeet_dir.exists() else []
 
-    if has_onnx_asr and has_ort and parakeet_files:
+    if has_onnx_asr and has_ort and parakeet_ready(parakeet_dir):
         stt_status = "ok"
         stt_detail = f"Parakeet TDT 0.6B v3 ONNX ready on CPU ({len(parakeet_files)} .onnx files)"
     elif has_onnx_asr and has_ort:

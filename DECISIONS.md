@@ -77,3 +77,6 @@ Keep the full desktop window transparent to input. Give the confirmation card an
 
 ## DEC-016 • Test evidence
 Keep desktop scenes and hardware fixtures separate from measured test data. Run the full online install on a fresh Windows runner for manual dispatch or a commit marked [verify-runtime]. Verify the artifact hash, model tag, quantization, environment and Doctor report.
+
+## DEC-017 • Stop takes precedence over queued work
+Use a generation counter to invalidate stale transcriptions and submissions. Only a fresh request can rearm the runtime. Limit inference to loopback, and use model-specific residency data. Keep optional Windows and IPC failures in debug logs.

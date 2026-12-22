@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import logging
 import sys
 from ctypes import wintypes
 from pathlib import Path
@@ -85,11 +86,11 @@ class SingleInstanceLock:
                 kernel32.CloseHandle.restype = wintypes.BOOL
                 kernel32.CloseHandle(wintypes.HANDLE(self._mutex_handle))
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("Instance lock cleanup failed", exc_info=True)
             self._mutex_handle = None
         if self._file_handle is not None:
             try:
                 self._file_handle.close()
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("Instance lock cleanup failed", exc_info=True)
             self._file_handle = None

@@ -43,7 +43,8 @@ async def test_run_doctor_online_vram_resident_and_cpu_spill(
     cfg.voice.models_dir = tmp_path / "stt"
     parakeet_dir = cfg.voice.models_dir / "parakeet-tdt-0.6b-v3"
     parakeet_dir.mkdir(parents=True)
-    (parakeet_dir / "encoder-model.int8.onnx").write_bytes(b"fake")
+    for name in ("encoder-model.int8.onnx", "decoder_joint-model.int8.onnx", "config.json", "vocab.txt"):
+        (parakeet_dir / name).write_bytes(b"fake")
 
     monkeypatch.setenv("OLLAMA_KV_CACHE_TYPE", "q4_0")
     monkeypatch.setenv("OLLAMA_NUM_PARALLEL", "1")

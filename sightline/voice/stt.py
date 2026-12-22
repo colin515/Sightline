@@ -25,6 +25,16 @@ _ARTIFACT_RE = re.compile(
 )
 
 
+def parakeet_ready(path: Path) -> bool:
+    """A partial download must never count as an installed speech pack."""
+    required = ("encoder-model.int8.onnx", "decoder_joint-model.int8.onnx", "config.json", "vocab.txt")
+    try:
+        return all((path / name).is_file() and (path / name).stat().st_size > 0 for name in required)
+    except OSError:
+        logger.debug("Could not inspect speech pack", exc_info=True)
+        return False
+
+
 def clean_transcript(text: str) -> str:
     """Remove Whisper/ASR non-speech tags and normalize whitespace."""
     cleaned = _ARTIFACT_RE.sub("", text)
@@ -168,7 +178,7 @@ class LocalSTTEngine:
                 "providers": ["CPUExecutionProvider"],
                 "sess_options": sess_opts,
             }
-            if local_path.exists() and any(local_path.glob("*.onnx")):
+            if parakeet_ready(local_path):
                 self._model = onnx_asr.load_model(
                     self.config.parakeet_model_name,
                     path=str(local_path),

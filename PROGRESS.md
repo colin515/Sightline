@@ -141,3 +141,6 @@ Added shared theme, Settings tabs, tray SVG states, keyboard confirmation, separ
 
 ## Verification and previews
 Windows run 51018586325 built and installed the app, executed offline diagnostics and simulation, then uninstalled it. Checked ten Qt renders, corrected overdraw on the DPI sheet, tab mnemonics and arrow clearance. Linux reports in docs/verification record 328 passes and one Windows skip. Added coordinate-click safety, cancellation and stream recovery regressions.
+
+## Runtime race and diagnostic verification
+Reproduced late speech dispatch after stop with an interrupted transcription fixture. Invalidate queued work before cancelling. Reject remote Ollama connections, prevent sibling model residency reports and require a complete local speech pack. Additional tests cover stopped transcription, URL validation, prompt boundaries and partial weights. Final Linux run 335 passed, 1 Windows-only skip, 1 external AnyIO warning. All 10 PNGs regenerated, 9 byte-identical and dashboard re-inspected. Checked 33 visible dialog controls plus confirmation geometry.

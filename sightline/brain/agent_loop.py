@@ -281,7 +281,7 @@ class AgentLoop:
             if self._warmup_task is None or self._warmup_task.done():
                 self._warmup_task = loop.create_task(self.llm.warm_up())
         except RuntimeError:
-            pass
+            logger.debug("Warm-up skipped outside an event loop")
 
     def _resolve_point(
         self,
@@ -595,7 +595,7 @@ class AgentLoop:
         """Run a complete user request from deterministic instant check through multi-turn VLM execution."""
         t_start = time.perf_counter()
         active_mode = mode or self.config.safety.default_mode
-        self.kill_switch.reset()
+        # The caller owns rearming. Never clear a stop issued while work was queued.
         self.safety.reset_turn_state()
         self.verifier.reset()
 

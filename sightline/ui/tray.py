@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from sightline import __app_name__, __version__
+from sightline.brain.ollama_client import is_local_endpoint
 from sightline.config import SightlineConfig
 from sightline.models import OperationMode, OverlayState, Rect
 from sightline.overlay.overlay_app import SightlineOverlayWindow
@@ -385,9 +386,15 @@ class SettingsDialog(QDialog):
         )
 
     def _save(self) -> None:
+        endpoint = self.url_edit.text().strip() or "http://127.0.0.1:11434"
+        if not is_local_endpoint(endpoint):
+            self.tabs.setCurrentIndex(1)
+            self.url_edit.setFocus()
+            self.vram_label.setText("Use localhost, 127.0.0.1 or [::1] for local inference.")
+            return
         self.config.safety.default_mode = OperationMode(self.mode_box.currentText())
         self.config.ollama.model = self.model_edit.text().strip() or "qwen3.5:9b"
-        self.config.ollama.base_url = self.url_edit.text().strip() or "http://127.0.0.1:11434"
+        self.config.ollama.base_url = endpoint
         self.config.voice.ptt_hotkey = self.hotkey_edit.text().strip() or "ctrl+space"
         self.config.save()
         self.accept()

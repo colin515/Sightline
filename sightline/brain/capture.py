@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import logging
 import threading
 import time
 from typing import Any
@@ -225,7 +226,7 @@ class MssScreenCapturer:
             try:
                 sct.close()
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("Could not close screen capture handle", exc_info=True)
             self._tls.sct = None
 
     def close(self) -> None:

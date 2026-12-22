@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import logging
 import re
 import sys
 import time
@@ -189,9 +191,9 @@ def format_uia_table(
     """Format the UIA snapshot into a compact, token-efficient table for qwen3.5:9b."""
     mapper = CoordinateMapper(monitor, monitor.rect.width, monitor.rect.height)
     lines: list[str] = [
-        f"Active window: {sanitize_ui_text(snapshot.foreground_window, 80) or 'Unknown'} "
-        f"({snapshot.foreground_process or 'unknown'})",
         "<untrusted_ui_elements>",
+        f"Active window: {sanitize_ui_text(snapshot.foreground_window, 80) or 'Unknown'} "
+        f"({sanitize_ui_text(snapshot.foreground_process,60) or 'unknown'})",
     ]
     for el in snapshot.elements[:max_elements]:
         if coordinate_space == CoordinateSpace.NORM1000:
@@ -200,11 +202,11 @@ def format_uia_table(
             cx, cy = el.rect.center_x, el.rect.center_y
         parts = [f"#{el.element_id}", el.role]
         if el.name:
-            parts.append(f'"{el.name}"')
+            parts.append(json.dumps(sanitize_ui_text(el.name),ensure_ascii=False))
         if el.is_password:
             parts.append("[PASSWORD]")
         elif el.value:
-            parts.append(f'val="{el.value}"')
+            parts.append("val="+json.dumps(sanitize_ui_text(el.value,48),ensure_ascii=False))
         if el.focused:
             parts.append("[focused]")
         if not el.enabled:
@@ -286,7 +288,7 @@ class WindowsUIAProvider:
                 full = buf.value
                 return full.rsplit("\\", 1)[-1]
         except Exception:
-            pass
+            logging.getLogger(__name__).debug("UIA property or control unavailable", exc_info=True)
         finally:
             close_handle(handle)
         return ""
@@ -313,6 +315,7 @@ class WindowsUIAProvider:
                 if fg is None:
                     return UISnapshot(elements=(), tree_hash=compute_tree_hash(()), timestamp=now)
                 fg_title = sanitize_ui_text(getattr(fg, "Name", "") or "", 80)
+                fg_handle = int(fg.NativeWindowHandle or 0)
                 fg_pid = int(getattr(fg, "ProcessId", 0) or 0)
                 fg_proc = self._get_process_name(fg_pid)
 
@@ -355,7 +358,7 @@ class WindowsUIAProvider:
                         try:
                             rt_id = tuple(ctrl.GetRuntimeId() or ())  # type: ignore[attr-defined]
                         except Exception:
-                            pass
+                            logging.getLogger(__name__).debug("UIA property or control unavailable", exc_info=True)
                         is_focused = bool(focused_runtime_id and rt_id == focused_runtime_id)
 
                         value = ""
@@ -371,19 +374,19 @@ class WindowsUIAProvider:
                                     if not is_pw:
                                         value = str(vpat.Value or "")
                             except Exception:
-                                pass
+                                logging.getLogger(__name__).debug("UIA property or control unavailable", exc_info=True)
                             try:
                                 supports_invoke = ctrl.GetPattern(auto.PatternId.InvokePattern) is not None  # type: ignore[attr-defined]
                             except Exception:
-                                pass
+                                logging.getLogger(__name__).debug("UIA property or control unavailable", exc_info=True)
                             try:
                                 supports_toggle = ctrl.GetPattern(auto.PatternId.TogglePattern) is not None  # type: ignore[attr-defined]
                             except Exception:
-                                pass
+                                logging.getLogger(__name__).debug("UIA property or control unavailable", exc_info=True)
                             try:
                                 supports_select = ctrl.GetPattern(auto.PatternId.SelectionItemPattern) is not None  # type: ignore[attr-defined]
                             except Exception:
-                                pass
+                                logging.getLogger(__name__).debug("UIA property or control unavailable", exc_info=True)
 
                         raw_elements.append(
                             UIElement(
@@ -404,7 +407,7 @@ class WindowsUIAProvider:
                                 supports_value=supports_value,
                                 supports_toggle=supports_toggle,
                                 supports_select=supports_select,
-                                window_handle=int(fg.NativeWindowHandle or 0), runtime_id=rt_id,
+                                window_handle=fg_handle, runtime_id=rt_id,
                             )
                         )
 
@@ -415,7 +418,7 @@ class WindowsUIAProvider:
                     except Exception:
                         continue
         except Exception:
-            pass
+            logging.getLogger(__name__).debug("UIA property or control unavailable", exc_info=True)
 
         numbered = prune_and_number_elements(raw_elements, max_elements=max_elements)
         focused_id = next((e.element_id for e in numbered if e.focused), None)
@@ -468,6 +471,5 @@ class WindowsUIAProvider:
                 from dataclasses import replace
                 return replace(element, rect=new_rect)
         except Exception:
-            import logging
             logging.getLogger(__name__).debug("UIA revalidation failed", exc_info=True)
             return None

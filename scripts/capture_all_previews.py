@@ -7,7 +7,7 @@ from xml.etree import ElementTree
 
 from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter
-from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton
+from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton
 
 from sightline.brain.capture import CoordinateMapper
 from sightline.config import SightlineConfig
@@ -99,6 +99,15 @@ def verify(w, targets, key):
         b = fm.boundingRect(QRect(0, 0, r.width - 24, 600), Qt.TextFlag.TextWordWrap, item.text)
         assert b.width() <= r.width - 24 and b.height() <= r.height - 12
         cards.append(r)
+    if w.confirmation_modal:
+        modal = w.confirmation_modal
+        assert not modal.approve_rect.intersects(modal.deny_rect)
+        for btn in (modal.approve_rect, modal.deny_rect):
+            assert modal.card_rect.contains(btn.x, btn.y) and modal.card_rect.contains(
+                btn.right, btn.bottom
+            )
+        assert not modal.card_rect.intersects(w._pill_stop_rect)
+        checks["modal_buttons"] = 2
     checks[key] = {"cards": len(cards), "intersections": 0, "clipped_cards": 0}
 
 
@@ -280,9 +289,16 @@ demo = DoctorReport(
 def grab(d, n):
     d.show()
     app.processEvents()
-    for obj in d.findChildren(QPushButton) + d.findChildren(QLineEdit):
+    rects = []
+    for obj in d.findChildren(QPushButton) + d.findChildren(QLineEdit) + d.findChildren(QLabel):
         if obj.isVisible():
-            assert d.rect().contains(obj.mapTo(d, obj.rect().bottomRight()))
+            rect = QRect(obj.mapTo(d, obj.rect().topLeft()), obj.size())
+            assert d.rect().contains(rect)
+            assert not any(other.intersects(rect) for other in rects), (obj.text(), rect)
+            rects.append(rect)
+            if isinstance(obj, QPushButton):
+                assert obj.fontMetrics().horizontalAdvance(obj.text()) < rect.width()
+    checks[f"dialog{n}"] = {"checked_controls": len(rects), "intersections": 0}
     save(n, d.grab().toImage())
 
 

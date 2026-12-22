@@ -55,7 +55,7 @@ class OverlayIPCServer:
                 w.close()
                 await w.wait_closed()
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("IPC transport cleanup failed", exc_info=True)
         self._writers.clear()
         if self._server is not None:
             self._server.close()
@@ -106,7 +106,7 @@ class OverlayIPCServer:
                 writer.close()
                 await writer.wait_closed()
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("IPC transport cleanup failed", exc_info=True)
 
 
 class OverlayIPCClient:
@@ -167,7 +167,7 @@ class OverlayIPCClient:
                 self._writer.close()
                 await self._writer.wait_closed()
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("IPC transport cleanup failed", exc_info=True)
             self._writer = None
         self._fail_pending_confirms()
 
@@ -186,7 +186,7 @@ class OverlayIPCClient:
             try:
                 writer.close()
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("IPC transport cleanup failed", exc_info=True)
             self._fail_pending_confirms()
             return False
 
