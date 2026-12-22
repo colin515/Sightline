@@ -312,7 +312,7 @@ class Win32InputDriver:
         user32 = ctypes.windll.user32
         user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
         user32.GetAsyncKeyState.restype = ctypes.c_short
-        mod_vks = (0x11, 0x12, 0x10)  # VK_CONTROL, VK_MENU, VK_SHIFT
+        mod_vks = (0x11, 0x12, 0x10, 0x5B, 0x5C)  # VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN
         deadline = time.monotonic() + max_wait_s
         while time.monotonic() < deadline:
             if not any(user32.GetAsyncKeyState(vk) & 0x8000 for vk in mod_vks):
@@ -590,7 +590,49 @@ class Win32InputDriver:
         user32.SetForegroundWindow.argtypes = [wintypes.HWND]
         user32.SetForegroundWindow.restype = wintypes.BOOL
 
+        target_exe = COMMON_WIN_APPS.get(needle, "").lower()
+        if not target_exe.endswith(".exe"):
+            target_exe = f"{needle}.exe" if needle.isalnum() else ""
+
+        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+        kernel32 = ctypes.windll.kernel32
+        open_proc = kernel32.OpenProcess
+        open_proc.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        open_proc.restype = wintypes.HANDLE
+        query_name = kernel32.QueryFullProcessImageNameW
+        query_name.argtypes = [
+            wintypes.HANDLE,
+            wintypes.DWORD,
+            wintypes.LPWSTR,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        query_name.restype = wintypes.BOOL
+        close_handle = kernel32.CloseHandle
+        close_handle.argtypes = [wintypes.HANDLE]
+        close_handle.restype = wintypes.BOOL
+
+        def _exe_for_hwnd(hwnd: int) -> str:
+            pid = wintypes.DWORD(0)
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if not pid.value:
+                return ""
+            hproc = open_proc(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not hproc:
+                return ""
+            try:
+                pbuf = ctypes.create_unicode_buffer(512)
+                psize = wintypes.DWORD(512)
+                if query_name(hproc, 0, pbuf, ctypes.byref(psize)):
+                    return pbuf.value.rsplit("\\", 1)[-1].lower()
+            except Exception:
+                return ""
+            finally:
+                close_handle(hproc)
+            return ""
+
         matched_hwnd: list[int] = []
+        proc_matched_hwnd: list[int] = []
 
         WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
@@ -603,17 +645,22 @@ class Win32InputDriver:
             buf = ctypes.create_unicode_buffer(length + 1)
             user32.GetWindowTextW(hwnd, buf, length + 1)
             title = buf.value.lower()
+            if title == "sightline overlay":
+                return True
             if needle in title:
                 matched_hwnd.append(hwnd)
                 return False
+            if target_exe and not proc_matched_hwnd and _exe_for_hwnd(hwnd) == target_exe:
+                proc_matched_hwnd.append(hwnd)
             return True
 
         cb = WNDENUMPROC(_enum_cb)
         user32.EnumWindows.argtypes = [WNDENUMPROC, wintypes.LPARAM]
         user32.EnumWindows.restype = wintypes.BOOL
         user32.EnumWindows(cb, 0)
-        if matched_hwnd:
-            hwnd = matched_hwnd[0]
+        chosen = matched_hwnd[0] if matched_hwnd else (proc_matched_hwnd[0] if proc_matched_hwnd else None)
+        if chosen is not None:
+            hwnd = chosen
             SW_RESTORE = 9
             if user32.IsIconic(hwnd):
                 user32.ShowWindow(hwnd, SW_RESTORE)

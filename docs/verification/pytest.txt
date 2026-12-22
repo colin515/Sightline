@@ -75,9 +75,9 @@ sightline/voice/stt.py               264     49    81%
 sightline/win32/__init__.py            0      0   100%
 sightline/win32/dpi.py               120     92    23%
 sightline/win32/hotkeys.py           147     36    76%
-sightline/win32/input_driver.py      409    207    49%
+sightline/win32/input_driver.py      447    245    45%
 sightline/win32/instance_lock.py      69     26    62%
 ------------------------------------------------------
-TOTAL                               5389   1041    81%
+TOTAL                               5427   1079    80%
 Coverage XML written to file docs/verification/coverage.xml
-======================= 369 passed, 1 skipped in 14.18s ========================
+======================= 369 passed, 1 skipped in 14.23s ========================

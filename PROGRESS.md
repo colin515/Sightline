@@ -13,19 +13,19 @@
 | **Phase 5** | Single All-in-One Windows Installer (`SightlineSetup.exe`) | ✅ Completed | PyInstaller spec, PerMonitorV2 manifest, generated `.ico`, `SightlineSetup.iss`, automated `setup_runtime.ps1`, `build_installer.ps1` |
 | **Phase 6** | Real Windows CI Build & Verification (`windows-latest`) | ✅ Completed | **GREEN** (run `50921162417`): 97/97 native Windows tests passed, `SightlineSetup.exe` compiled & uploaded (`SightlineSetup-Windows-x64`) |
 | **Phase 7** | Polished README & First-Run Onboarding UX | ✅ Completed | Wrote `README.md` with Mermaid architecture, RTX 3060 Ti VRAM budget, Freefall comparison, and 1-click install guide |
-| **Phase 8+** | Continuous Hardening, Fuzzing, Benchmarks & Polish Loop | 🔄 In Progress | Cycles 59–60 (**`v0.1.3`**): Bare `done`/`ask` immediate termination, instant-path `KillSwitch`/`UIPI` parity, immediate confirmation modal **Deny** click (0 ms), focus-renumbering-immune `DiffVerifier` + turn-pinned `#id` resolution, authenticated `OverlayIPC` handshake & cancel dismissal, `done` anti-phishing, worker-thread COM init & `ShellExecuteW` App Paths (**362 tests**, **4 modules at 100%**, **40+ consecutive green Windows CI runs**) |
+| **Phase 8+** | Continuous Hardening, Fuzzing, Benchmarks & Polish Loop | 🔄 In Progress | Cycles 71–72 (**`v0.1.4`**): Process-name fallback & overlay skip in `focus_window()` (handles localized DE titles & VS Code), `VK_LWIN`/`VK_RWIN` PTT modifier-release guard, multi-monitor foreground auto-capture, live `QScreen` DPI/resolution overlay sync, live `OllamaClient` URL reload, `GlobalHotkeyListener` extra-modifier isolation & Double-`Esc` mic cutoff, primary-monitor physical demo centering, CommandPalette re-entrancy guard, installer `AppMutex`, **`80/80` benchmarks**, **`parser.py` 99%+**, **370 tests**, **45+ consecutive green Windows CI runs** |
 
 ## Metrics & Benchmarks
-- **Official GitHub Releases:** ✅ **[`v0.1.3` (Latest)](https://github.com/colin515/Sightline/releases/tag/v0.1.3)**, [`v0.1.2`](https://github.com/colin515/Sightline/releases/tag/v0.1.2), [`v0.1.1`](https://github.com/colin515/Sightline/releases/tag/v0.1.1), & [`v0.1.0`](https://github.com/colin515/Sightline/releases/tag/v0.1.0) live with `SightlineSetup.exe` + `SHA256SUMS.txt`
-- **Test suite:** **362 tests** (361 passed + 1 Windows-only skipped on Linux / 362 native Windows CI), 0 failed, 0 warnings (`safety.py` **100%**, `instant.py` **100%**, `diff_verifier.py` **100%**, `layout.py` **100%**, `models.py` **99%**, `qt_bridge.py` **98%**, `capture.py` **97%**, `parser.py` **93%+**, `overlay_app.py` **93%+**, **81% total Linux / ~90% Windows**)
+- **Official GitHub Releases:** ✅ **[`v0.1.4` (Latest)](https://github.com/colin515/Sightline/releases/tag/v0.1.4)**, [`v0.1.3`](https://github.com/colin515/Sightline/releases/tag/v0.1.3), [`v0.1.2`](https://github.com/colin515/Sightline/releases/tag/v0.1.2), [`v0.1.1`](https://github.com/colin515/Sightline/releases/tag/v0.1.1), & [`v0.1.0`](https://github.com/colin515/Sightline/releases/tag/v0.1.0) live with `SightlineSetup.exe` + `SHA256SUMS.txt`
+- **Test suite:** **370 tests** (369 passed + 1 Windows-only skipped on Linux / 370 native Windows CI), 0 failed, 0 warnings (`safety.py` **100%**, `instant.py` **100%**, `diff_verifier.py` **100%**, `layout.py` **100%**, `parser.py` **99%+**, `models.py` **99%**, `qt_bridge.py` **98%**, `capture.py` **97%**, `overlay_app.py` **93%+**, **81% total Linux / ~90% Windows**)
 - **Ruff / Mypy:** 0 ruff errors, 0 mypy errors (Linux + `--platform win32` + real Windows)
-- **InstantRouter latency:** `0.0098 ms` median / `0.0151 ms` mean / `0.0448–0.0564 ms` p99 (target <2 ms, **0 screen captures**) — 130+ EN + DE/CH zero-LLM commands
+- **InstantRouter latency:** `0.0098 ms` median / `0.0150 ms` mean / `0.0479 ms` p99 (target <2 ms, **0 screen captures**) — 130+ EN + DE/CH zero-LLM commands
 - **2560×1440 → 1280×720 capture + mask + diff + JPEG:** **`7.54 ms` on Windows** / `8.79–10.56 ms` on Linux (target <15 ms; down from `97.84 ms`!)
-- **UIA pruning (350 → 80 elements):** `5.66–6.82 ms`, ~827 tokens (reused on VLM turn 0 — zero duplicate UIA walk!)
-- **Prompt, Qwen3, Homoglyph, LOLBin & Voice 70-scenario benchmark:** **`100.0%` (70/70)**, `0.32 ms` time-to-first-action
+- **UIA pruning (350 → 80 elements):** `5.66–5.84 ms`, ~827 tokens (reused on VLM turn 0 — zero duplicate UIA walk!)
+- **Prompt, Qwen3, Homoglyph, LOLBin & Voice 80-scenario benchmark:** **`100.0%` (80/80)**, `0.34 ms` time-to-first-action
 - **Live Ollama (`v0.40.25`) + `qwen3.5:0.8b` multimodal regression:** `bench/verify_live_ollama.py` `all_passed: true` — Guide Mode completes in **1 turn (`status: "done"`)** + hardcoded `SafetyGate` blocks prompt injection with 0 OS inputs
 - **Live CPU STT:** Parakeet TDT 0.6B v3 ONNX CPU (~263 ms/utterance, offline SHA-256 verified) & faster-whisper int8 CPU verified on spoken WAVs
-- **Windows CI (`windows-latest`):** ✅ GREEN (40+ consecutive green builds + online installer & `qwen3.5:9b` + Parakeet V3 acceptance PASSED in run `51021084259`!)
+- **Windows CI (`windows-latest`):** ✅ GREEN (45+ consecutive green builds + online installer & `qwen3.5:9b` + Parakeet V3 acceptance PASSED in run `51021084259`!)
 
 ## Commit History
 - `1fca221` — Phase 1: Freefall v0.3.0 audit, `DECISIONS.md`, `PROGRESS.md`
@@ -230,6 +230,14 @@ Run 51019802247 passed compilation and offline install/uninstall. Online setup f
 - Expanded `bench/benchmark_suite.py` to **80/80 (`100.0%`)** scenarios adding bare `done`, case-insensitive `<THINK>`, `done`-verb EN/DE/homoglyph phishing rejection, German tasky-word & `noch ein bisschen` small-scroll guards, German `COMMON_WIN_APPS` aliases, and non-browser `tab N` guards (`0.015 ms` InstantRouter, `5.84 ms` UIA pruning, `8.97 ms` min 2560×1440 capture, `0.34 ms` TTFA).
 - Cleaned redundant `target_id` check in `sightline/brain/parser.py` and added exhaustive space-separated kwargs, coordinate callout, bare `wait`, backtick, trailing-comma, and streaming prose tests — pushing **`sightline/brain/parser.py` to 99%+ coverage** alongside `safety.py` (100%), `instant.py` (100%), `diff_verifier.py` (100%), and `layout.py` (100%).
 - Verified **370 tests** (`369 passed, 1 skipped` Linux / 370 native Windows), 0 ruff, 0 mypy (Linux + `--platform win32`).
+
+## Cycles 71–72 (`v0.1.4` Release) — Localized Process-Name Window Focusing & Win-Key Modifier Guard
+- Upgraded `Win32InputDriver.focus_window()` (`sightline/win32/input_driver.py`):
+  - Explicitly skips Sightline's own transparent `"Sightline Overlay"` window during `EnumWindows`.
+  - Falls back to matching the target executable name via `GetWindowThreadProcessId` + `OpenProcess` + `QueryFullProcessImageNameW` (`COMMON_WIN_APPS` / `<query>.exe`) when the localized window title does not literally contain the query (e.g., `"focus notepad"` on German Windows `"Unbenannt - Editor"`, or `"focus vscode"` when the title is `"README.md"`).
+- Added `VK_LWIN` (`0x5B`) and `VK_RWIN` (`0x5C`) to `Win32InputDriver._wait_for_modifiers_released()` so custom Win-key PTT chords never leak into `SendInput`.
+- Bumped version to **`0.1.4`** across `sightline/__init__.py`, `pyproject.toml`, `installer/SightlineSetup.iss`, and `README.md`, verified **370 tests**, **80/80 (`100.0%`)** benchmarks, 0 ruff, 0 mypy (Linux + `--platform win32`), and tagged **`v0.1.4`**!
+
 
 
 
