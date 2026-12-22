@@ -16,6 +16,7 @@ from PySide6.QtGui import (
     QFont,
     QFontMetrics,
     QImage,
+    QKeyEvent,
     QMouseEvent,
     QPainter,
     QPainterPath,
@@ -26,6 +27,7 @@ from PySide6.QtWidgets import QWidget
 
 from sightline.models import OverlayState, Rect
 from sightline.overlay.layout import clamp_rect_to_bounds, place_callout_rect
+from sightline.ui.theme import ACCENTS, ALERT
 
 # Win32 Extended Window Style flags for click-through, non-activating overlay
 GWL_EXSTYLE = -20
@@ -97,17 +99,98 @@ STATE_COLORS: dict[OverlayState, str] = {
     OverlayState.THINKING: "#A855F7",
     OverlayState.ACTING: "#22C55E",
     OverlayState.GUIDE: "#22C55E",
-    OverlayState.CONFIRM: "#F59E0B",
+    OverlayState.CONFIRM: ALERT,
     OverlayState.STOPPED: "#EF4444",
     OverlayState.ERROR: "#EF4444",
 }
 
-MODE_BORDER_COLORS: dict[str, str] = {
-    "guide": "#22C55E",
-    "dry_run": "#F59E0B",
-    "background": "#818CF8",
-    "drive": "#38BDF8",
-}
+MODE_BORDER_COLORS = ACCENTS
+
+
+def _native_geometry(widget: QWidget, rect: Rect) -> None:
+    """Win32 UIA rectangles are physical pixels, even on mixed-scale displays."""
+    if sys.platform != "win32":
+        return
+    from ctypes import wintypes
+
+    position = ctypes.windll.user32.SetWindowPos
+    position.argtypes = [
+        wintypes.HWND,
+        wintypes.HWND,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        wintypes.UINT,
+    ]
+    position.restype = wintypes.BOOL
+    if not position(int(widget.winId()), None, rect.x, rect.y, rect.width, rect.height, 0x0014):
+        raise ctypes.WinError()
+
+
+class _HitSurface(QWidget):
+    """Only this small native window accepts input. The desktop-sized layer stays transparent."""
+
+    def __init__(self, owner: SightlineOverlayWindow, modal: bool) -> None:
+        flags = (
+            Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
+        )
+        if not modal:
+            flags |= Qt.WindowType.WindowDoesNotAcceptFocus
+        super().__init__(owner, flags)
+        self.owner = owner
+        self.modal = modal
+        self._last_rect: Rect | None = None
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, not modal)
+        self.setWindowOpacity(0.01)
+        self.start_pos = QPoint()
+        self.origin = QPoint()
+        self.dragged = False
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        request = self.owner.confirmation_modal
+        if not self.modal or request is None or event.isAutoRepeat():
+            return
+        if event.key() == Qt.Key.Key_Escape:
+            self.owner.resolve_confirmation(False)
+        elif (
+            event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+            and not event.modifiers()
+            and time.monotonic() - request.created_at >= 0.35
+        ):
+            self.owner.resolve_confirmation(True)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        self.start_pos = event.globalPosition().toPoint()
+        self.origin = self.pos()
+        self.dragged = False
+        if self.modal:
+            modal = self.owner.confirmation_modal
+            if modal:
+                pos = event.position() * self.devicePixelRatioF()
+                self.owner._modal_click(
+                    modal.card_rect.x + round(pos.x()), modal.card_rect.y + round(pos.y())
+                )
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if self.modal or not event.buttons() & Qt.MouseButton.LeftButton:
+            return
+        delta = event.globalPosition().toPoint() - self.start_pos
+        if delta.manhattanLength() > 4:
+            self.dragged = True
+            pos = self.owner.mapFromGlobal(self.origin + delta)
+            self.owner._pill_position = pos * self.owner.devicePixelRatioF()
+            self.owner.update()
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if self.modal or event.button() != Qt.MouseButton.LeftButton:
+            return
+        if self.dragged:
+            self.owner._snap_pill()
+        elif self.owner._on_stop_clicked:
+            self.owner._on_stop_clicked()
 
 
 class SightlineOverlayWindow(QWidget):
@@ -117,8 +200,7 @@ class SightlineOverlayWindow(QWidget):
     - Applies `WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`.
     - Applies `SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)` so screen capture
       never sees Sightline's own boxes, arrows, or status pill.
-    - Temporarily toggles `WS_EX_TRANSPARENT` off ONLY while a safety confirmation card is
-      visible so the user can click Approve / Deny safely.
+    - Separate small hit surfaces receive input for the pill or confirmation only.
     """
 
     def __init__(
@@ -132,6 +214,10 @@ class SightlineOverlayWindow(QWidget):
         self._on_confirm_response = on_confirm_response
         self._on_stop_clicked = on_stop_clicked
 
+        self._pill_position: QPoint | None = None
+        self._pill_surface = _HitSurface(self, False)
+        self._modal_surface = _HitSurface(self, True)
+        self._monitors: list[Rect] = []
         self._items: dict[str, OverlayItem] = {}
         self._status_state = OverlayState.IDLE
         self._status_mode = "guide"
@@ -175,6 +261,8 @@ class SightlineOverlayWindow(QWidget):
     def update_virtual_rect(self, virtual_rect: Rect) -> None:
         """Resize/reposition overlay cleanly when monitors are added, removed, or rescaled."""
         if virtual_rect == self._virtual_rect:
+            self._recompute_callout_layout()
+            _native_geometry(self, virtual_rect)
             return
         self._virtual_rect = virtual_rect
         self.setGeometry(
@@ -183,8 +271,9 @@ class SightlineOverlayWindow(QWidget):
             virtual_rect.width,
             virtual_rect.height,
         )
+        _native_geometry(self, virtual_rect)
         self._recompute_callout_layout()
-        self.apply_win32_overlay_flags(click_through=self._confirm_modal is None)
+        self.apply_win32_overlay_flags(click_through=True)
         self.update()
 
     def apply_win32_overlay_flags(self, click_through: bool = True) -> None:
@@ -223,7 +312,8 @@ class SightlineOverlayWindow(QWidget):
 
     def showEvent(self, event: Any) -> None:
         super().showEvent(event)
-        self.apply_win32_overlay_flags(click_through=self._confirm_modal is None)
+        self.apply_win32_overlay_flags(click_through=True)
+        _native_geometry(self, self._virtual_rect)
 
     @property
     def active_items(self) -> list[OverlayItem]:
@@ -251,6 +341,7 @@ class SightlineOverlayWindow(QWidget):
 
         if mtype == "overlay.clear":
             prev_modal = self._confirm_modal
+            self._modal_surface.hide()
             self._items.clear()
             self._confirm_modal = None
             self.apply_win32_overlay_flags(click_through=True)
@@ -300,7 +391,7 @@ class SightlineOverlayWindow(QWidget):
             )
             self._status_state = OverlayState.CONFIRM
             self._status_text = "Waiting for confirmation"
-            self.apply_win32_overlay_flags(click_through=False)
+            self._pill_surface.hide()
             if not self._anim_timer.isActive():
                 self._anim_timer.start()
             self.update()
@@ -311,8 +402,10 @@ class SightlineOverlayWindow(QWidget):
         modal = self._confirm_modal
         if modal is None:
             return
+        approved = approved and time.monotonic() - modal.created_at < modal.timeout_s
         req_id = modal.request_id
         self._confirm_modal = None
+        self._modal_surface.hide()
         self.apply_win32_overlay_flags(click_through=True)
         self._status_state = OverlayState.IDLE
         self._status_text = "Approved" if approved else "Cancelled"
@@ -323,14 +416,23 @@ class SightlineOverlayWindow(QWidget):
     def _recompute_callout_layout(self) -> None:
         """Run collision-avoidance layout across all callout and highlight notes."""
         local_bounds = Rect(0, 0, self._virtual_rect.width, self._virtual_rect.height)
+        # Reserve every target before placing the first card, including later IPC items.
         # Reserve top status pill area so callouts never collide with the status pill
-        occupied: list[Rect] = [
-            Rect(max(0, local_bounds.width // 2 - 200), 8, 400, 52)
-        ]
+        occupied: list[Rect] = [Rect(max(0, local_bounds.width // 2 - 200), 8, 400, 52)]
+        occupied.extend(
+            self._to_local_rect(r).expanded(6)
+            for it in self._items.values()
+            if (r := it.target_rect or it.rect) is not None
+        )
+        if self._pill_stop_rect.width:
+            occupied.append(self._pill_stop_rect.expanded(6))
         font = QFont("Segoe UI", 10)
         fm = QFontMetrics(font)
 
         for item in self._items.values():
+            target = item.target_rect or item.rect
+            anchor = target.center if target else (item.x1, item.y1)
+            local_bounds = self._local_screen(*anchor)
             if item.kind == "callout" and item.text:
                 text_w = min(320, max(120, fm.horizontalAdvance(item.text) + 28))
                 wrapped = fm.boundingRect(
@@ -353,7 +455,7 @@ class SightlineOverlayWindow(QWidget):
                 )
                 item.placed_card_rect = placed
                 occupied.append(placed.expanded(6))
-            elif item.kind == "highlight" and item.rect and item.text:
+            elif item.kind in ("highlight", "box") and item.rect and item.text:
                 local_r = self._to_local_rect(item.rect)
                 text_w = min(340, max(140, fm.horizontalAdvance(item.text) + 28))
                 wrapped = fm.boundingRect(
@@ -374,6 +476,26 @@ class SightlineOverlayWindow(QWidget):
                 item.placed_card_rect = placed
                 occupied.append(placed.expanded(6))
 
+    def _local_screen(self, x: int, y: int) -> Rect:
+        screen = next((m for m in self._monitors if m.contains(x, y)), self._virtual_rect)
+        return self._to_local_rect(screen)
+
+    def _snap_pill(self) -> None:
+        pill = self._pill_stop_rect
+        b = self._local_screen(
+            pill.center_x + self._virtual_rect.x, pill.center_y + self._virtual_rect.y
+        )
+        self._pill_position = min(
+            [
+                QPoint(b.x + 12, pill.y),
+                QPoint(b.right - pill.width - 12, pill.y),
+                QPoint(pill.x, b.y + 12),
+                QPoint(pill.x, b.bottom - pill.height - 12),
+            ],
+            key=lambda p: (p - QPoint(pill.x, pill.y)).manhattanLength(),
+        )
+        self.update()
+
     def _tick(self) -> None:
         now = time.monotonic()
         expired = [k for k, v in self._items.items() if v.opacity(now) <= 0.0]
@@ -389,6 +511,12 @@ class SightlineOverlayWindow(QWidget):
     def mousePressEvent(self, event: QMouseEvent) -> None:
         pos = event.position()
         px, py = int(pos.x()), int(pos.y())
+        if self._confirm_modal and event.button() == Qt.MouseButton.LeftButton:
+            self._modal_click(px, py)
+            return
+        super().mousePressEvent(event)
+
+    def _modal_click(self, px: int, py: int) -> None:
         if self._confirm_modal is not None:
             # 350 ms anti-typeahead guard so stray clicks right when modal appears cannot self-approve
             if (time.monotonic() - self._confirm_modal.created_at) >= 0.35:
@@ -398,15 +526,32 @@ class SightlineOverlayWindow(QWidget):
                 if self._confirm_modal.deny_rect.contains(px, py):
                     self.resolve_confirmation(False)
                     return
-        if self._pill_stop_rect.contains(px, py) and self._on_stop_clicked:
-            self._on_stop_clicked()
+
+    def _sync_surface(self) -> None:
+        if not self.isVisible() or sys.platform != "win32":
             return
-        super().mousePressEvent(event)
+        modal = self._confirm_modal
+        rect = modal.card_rect if modal else self._pill_stop_rect
+        surface = self._modal_surface if modal else self._pill_surface
+        new_rect = Rect(
+            rect.x + self._virtual_rect.x, rect.y + self._virtual_rect.y, rect.width, rect.height
+        )
+        if not surface.isVisible() or getattr(surface, "_last_rect", None) != new_rect:
+            _native_geometry(surface, new_rect)
+            surface._last_rect = new_rect
+        if not surface.isVisible():
+            surface.show()
+            if modal:
+                surface.activateWindow()
+                surface.setFocus()
 
     def paintEvent(self, _event: QPaintEvent) -> None:
         painter = QPainter(self)
+        if sys.platform == "win32":
+            painter.scale(1 / self.devicePixelRatioF(), 1 / self.devicePixelRatioF())
         self.render_overlay(painter, now=time.monotonic())
         painter.end()
+        self._sync_surface()
 
     def render_to_image(self, now: float | None = None) -> QImage:
         """Render the complete overlay to an ARGB32 QImage (for deterministic headless GUI tests)."""
@@ -464,7 +609,7 @@ class SightlineOverlayWindow(QWidget):
             painter.restore()
 
         # 3. Floating status pill (top-center)
-        self._paint_status_pill(painter, local_bounds)
+        self._paint_status_pill(painter, local_bounds, ts)
 
         # 4. Interactive safety confirmation card (center screen)
         if self._confirm_modal is not None:
@@ -517,7 +662,7 @@ class SightlineOverlayWindow(QWidget):
 
         # Label pill clamped within bounds
         if item.text:
-            if item.kind == "highlight" and item.placed_card_rect is not None:
+            if item.placed_card_rect is not None:
                 self._paint_card(painter, item.placed_card_rect, item.text, base_color)
             else:
                 font = QFont("Segoe UI", 9, QFont.Weight.DemiBold)
@@ -596,17 +741,31 @@ class SightlineOverlayWindow(QWidget):
         base_color = QColor(item.color)
 
         # Leader line connecting anchor to nearest edge of callout card
-        pen = QPen(base_color, 2.0, Qt.PenStyle.DashLine)
-        painter.setPen(pen)
-        painter.drawLine(QPoint(ax, ay), QPoint(card.center_x, card.center_y))
-        painter.setBrush(base_color)
-        painter.drawEllipse(QPointF(ax, ay), 4.5, 4.5)
+        if item.target_rect:
+            target = self._to_local_rect(item.target_rect)
+            ax = max(target.x, min(target.right, card.center_x))
+            ay = max(target.y, min(target.bottom, card.center_y))
+        leader = OverlayItem(
+            "leader",
+            "arrow",
+            item.created_at,
+            color=item.color,
+            x1=card.center_x + self._virtual_rect.x,
+            y1=card.center_y + self._virtual_rect.y,
+            x2=ax + self._virtual_rect.x,
+            y2=ay + self._virtual_rect.y,
+        )
+        self._paint_arrow(painter, leader, self._virtual_rect)
 
+        scale = 0.95 + 0.05 * painter.opacity()
+        painter.translate(card.center_x, card.center_y)
+        painter.scale(scale, scale)
+        painter.translate(-card.center_x, -card.center_y)
         self._paint_card(painter, card, item.text, base_color)
 
     def _paint_card(self, painter: QPainter, rect: Rect, text: str, accent: QColor) -> None:
-        painter.setPen(QPen(accent, 1.6))
-        painter.setBrush(QColor(15, 23, 42, 236))
+        painter.setPen(QPen(accent, 1.0))
+        painter.setBrush(QColor(22, 32, 46, 253))
         painter.drawRoundedRect(QRectF(rect.x, rect.y, rect.width, rect.height), 9.0, 9.0)
         font = QFont("Segoe UI", 10)
         painter.setFont(font)
@@ -617,7 +776,7 @@ class SightlineOverlayWindow(QWidget):
             text,
         )
 
-    def _paint_status_pill(self, painter: QPainter, bounds: Rect) -> None:
+    def _paint_status_pill(self, painter: QPainter, bounds: Rect, ts: float) -> None:
         dot_color = QColor(STATE_COLORS.get(self._status_state, "#64748B"))
         mode_tag = self._status_mode.upper().replace("_", "-")
         active_hint = (
@@ -633,11 +792,25 @@ class SightlineOverlayWindow(QWidget):
         pill_h = 34
         px = bounds.width // 2 - pill_w // 2
         py = 12
+        pos = self._pill_position
+        screen = self._local_screen(0, 0)
+        if pos is not None:
+            px, py = pos.x(), pos.y()
+            screen = self._local_screen(px + self._virtual_rect.x, py + self._virtual_rect.y)
+        else:
+            px, py = screen.center_x - pill_w // 2, screen.y + 12
+        placed = clamp_rect_to_bounds(Rect(px, py, pill_w, pill_h), screen)
+        px, py = placed.x, placed.y
+        label = fm.elidedText(label, Qt.TextElideMode.ElideRight, pill_w - 44)
 
         border_hex = (
-            "#F59E0B"
+            ALERT
             if self._status_state == OverlayState.CONFIRM
-            else ("#EF4444" if self._status_state in (OverlayState.STOPPED, OverlayState.ERROR) else MODE_BORDER_COLORS.get(self._status_mode, "#38BDF8"))
+            else (
+                "#EF4444"
+                if self._status_state in (OverlayState.STOPPED, OverlayState.ERROR)
+                else MODE_BORDER_COLORS.get(self._status_mode, "#38BDF8")
+            )
         )
         border_col = QColor(border_hex)
         border_col.setAlpha(185)
@@ -646,6 +819,8 @@ class SightlineOverlayWindow(QWidget):
         painter.drawRoundedRect(QRectF(px, py, pill_w, pill_h), 17.0, 17.0)
 
         painter.setPen(Qt.PenStyle.NoPen)
+        dot_color = QColor(border_hex)
+        dot_color.setAlpha(int(211 + 44 * math.sin(ts * 3.4)))
         painter.setBrush(dot_color)
         painter.drawEllipse(QPointF(px + 18, py + pill_h / 2.0), 5.0, 5.0)
 
@@ -655,7 +830,9 @@ class SightlineOverlayWindow(QWidget):
             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
             label,
         )
-        self._pill_stop_rect = Rect(px, py, pill_w, pill_h)
+        if self._pill_stop_rect != placed:
+            self._pill_stop_rect = placed
+            self._recompute_callout_layout()
 
     def _paint_confirm_modal(
         self, painter: QPainter, bounds: Rect, modal: ConfirmationModalState
@@ -674,21 +851,22 @@ class SightlineOverlayWindow(QWidget):
         )
         body_h = max(68, min(260, body_bounds.height() + 10))
         card_h = min(max(190, body_h + 122), max(190, bounds.height - 60))
-        cx = bounds.width // 2 - card_w // 2
-        cy = bounds.height // 2 - card_h // 2
+        screen = self._local_screen(0, 0)
+        cx = screen.center_x - card_w // 2
+        cy = screen.center_y - card_h // 2
         modal.card_rect = Rect(cx, cy, card_w, card_h)
 
-        painter.setPen(QPen(QColor("#F59E0B"), 2.0))
+        painter.setPen(QPen(QColor(ALERT), 2.0))
         painter.setBrush(QColor(15, 23, 42, 248))
         painter.drawRoundedRect(QRectF(cx, cy, card_w, card_h), 14.0, 14.0)
 
         title_font = QFont("Segoe UI", 12, QFont.Weight.Bold)
         painter.setFont(title_font)
-        painter.setPen(QColor("#FBBF24"))
+        painter.setPen(QColor(ALERT))
         painter.drawText(
             QRect(cx + 20, cy + 16, card_w - 40, 28),
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            f"⚠ {modal.title}",
+            modal.title,
         )
 
         painter.setFont(body_font)
@@ -699,7 +877,7 @@ class SightlineOverlayWindow(QWidget):
             body_text,
         )
 
-        btn_w = 130
+        btn_w = min(164, (card_w - 48) // 2)
         btn_h = 38
         btn_y = cy + card_h - btn_h - 18
         deny_rect = Rect(cx + card_w - btn_w * 2 - 32, btn_y, btn_w, btn_h)
@@ -717,7 +895,7 @@ class SightlineOverlayWindow(QWidget):
         painter.drawText(
             QRect(deny_rect.x, deny_rect.y, deny_rect.width, deny_rect.height),
             Qt.AlignmentFlag.AlignCenter,
-            "Deny (Esc)",
+            "Cancel  ·  Esc",
         )
 
         # Approve button
@@ -732,5 +910,5 @@ class SightlineOverlayWindow(QWidget):
         painter.drawText(
             QRect(approve_rect.x, approve_rect.y, approve_rect.width, approve_rect.height),
             Qt.AlignmentFlag.AlignCenter,
-            "Allow Action",
+            "Allow once  ·  Enter",
         )

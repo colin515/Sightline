@@ -99,14 +99,87 @@ def test_reverify_identity(monkeypatch):
 
 def test_no_cli_blanket_approval():
     from sightline.cli import _build_parser
+
     with pytest.raises(SystemExit):
         _build_parser().parse_args(["run", "--text", "delete", "--yes"])
 
 
 def test_installer_failure_propagation():
     from pathlib import Path
+
     runtime = Path("installer/setup_runtime.ps1").read_text(encoding="utf-8")
     assert "if ($failedSteps.Count)" in runtime and "exit 1" in runtime
     assert runtime.index("SHA256 mismatch") < runtime.index("Move-Item")
     setup = Path("installer/SightlineSetup.iss").read_text(encoding="utf-8")
     assert "GetCustomSetupExitCode" in setup and "ResultCode <> 0" in setup
+
+
+def test_settings_and_recorder(qt_app):
+    from PySide6.QtGui import QKeySequence
+
+    from sightline.ui.tray import SettingsDialog, build_sightline_icon
+
+    dlg = SettingsDialog(SightlineConfig())
+    assert dlg.tabs.count() == 5
+    dlg.recorder.setKeySequence(QKeySequence("Ctrl+Alt+Space"))
+    dlg._record()
+    assert dlg.hotkey_edit.text() == "ctrl+alt+space"
+    for state in ("idle", "listening", "active", "error"):
+        assert not build_sightline_icon(state=state).isNull()
+    dlg.close()
+
+
+def test_confirmation_keys_and_click_through(qt_app):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from sightline.overlay.overlay_app import SightlineOverlayWindow
+
+    answers = []
+    window = SightlineOverlayWindow(on_confirm_response=lambda rid, ok: answers.append(ok))
+    msg = {"type": "overlay.confirm", "data": {"request_id": "a"}}
+    window.apply_ipc_message(msg)
+    QTest.keyClick(window._modal_surface, Qt.Key.Key_Return)
+    assert not answers and window._click_through
+    QTest.keyClick(window._modal_surface, Qt.Key.Key_Escape)
+    import time
+    window.apply_ipc_message(msg, now=time.monotonic()-1)
+    QTest.keyClick(window._modal_surface, Qt.Key.Key_Return)
+    assert answers == [False, True]
+    window.close()
+
+
+@pytest.mark.parametrize("scale", [1, 1.25, 1.5, 2])
+def test_monitor_layout(qt_app, scale):
+    from sightline.brain.capture import CoordinateMapper
+    from sightline.models import MonitorInfo
+    from sightline.overlay.overlay_app import SightlineOverlayWindow
+
+    window = SightlineOverlayWindow(Rect(-2560, 0, 5120, 1440))
+    monitor = Rect(-2560, 0, 2560, 1440)
+    window._monitors = [monitor, Rect(0, 0, 2560, 1440)]
+    mapper = CoordinateMapper(
+        MonitorInfo(1, "Left", monitor, int(96 * scale), int(96 * scale)), 1280, 720
+    )
+    targets = []
+    for i in range(12):
+        x, y = mapper.model_px_to_physical(520 + i % 3 * 72, 240 + i // 3 * 44)
+        target = Rect(x, y, 96, 40)
+        targets.append(window._to_local_rect(target))
+        window.apply_ipc_message(
+            {
+                "type": "overlay.draw",
+                "data": {
+                    "kind": "callout",
+                    "x": x,
+                    "y": y,
+                    "text": f"Step {i}",
+                    "target_rect": target.to_dict(),
+                },
+            }
+        )
+    cards = [item.placed_card_rect for item in window.active_items]
+    for i, card in enumerate(cards):
+        assert 0 <= card.x < card.right <= 2560 and 0 <= card.y < card.bottom <= 1440
+        assert not any(card.intersects(other) for other in cards[:i] + targets)
+    window.close()

@@ -3,23 +3,28 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Callable
+from html import escape
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QAction, QIcon, QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
     QDialog,
     QFormLayout,
     QHBoxLayout,
+    QKeySequenceEdit,
     QLabel,
     QLineEdit,
     QMenu,
     QProgressBar,
     QPushButton,
     QSystemTrayIcon,
+    QTabWidget,
     QTextEdit,
     QVBoxLayout,
     QWidget,
@@ -29,36 +34,27 @@ from sightline import __app_name__, __version__
 from sightline.config import SightlineConfig
 from sightline.models import OperationMode, OverlayState, Rect
 from sightline.overlay.overlay_app import SightlineOverlayWindow
-from sightline.ui.doctor import format_doctor_report, run_doctor
+from sightline.ui.doctor import _get_env_with_registry_fallback, run_doctor
+from sightline.ui.theme import ACCENTS, ALERT, STYLE
 
 
-def build_sightline_icon(size: int = 64) -> QIcon:
-    """Render Sightline's crisp vector crosshair-lens icon programmatically (no external asset needed)."""
+def build_sightline_icon(size: int = 64, state: str = "idle") -> QIcon:
+    color = {
+        "idle": ACCENTS["guide"],
+        "listening": ACCENTS["background"],
+        "active": ACCENTS["drive"],
+        "error": ALERT,
+    }.get(state, ALERT)
+    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+    <rect x="2" y="2" width="60" height="60" rx="17" fill="#101721"/>
+    <g stroke="{color}" stroke-width="5" fill="none" stroke-linecap="round">
+    <circle cx="32" cy="32" r="18"/><path d="M32 7v11M32 46v11M7 32h11M46 32h11"/></g>
+    <circle cx="32" cy="32" r="6" fill="{color}"/></svg>"""
     pm = QPixmap(size, size)
     pm.fill(Qt.GlobalColor.transparent)
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-
-    # Dark slate rounded square backdrop
-    p.setPen(QPen(QColor("#38BDF8"), max(2.0, size * 0.05)))
-    p.setBrush(QColor("#0F172A"))
-    margin = size * 0.08
-    p.drawRoundedRect(
-        QRectF(margin, margin, size - 2 * margin, size - 2 * margin), size * 0.22, size * 0.22
-    )
-
-    # Sightline reticle ring + crosshair ticks
-    cx, cy = size / 2.0, size / 2.0
-    r = size * 0.24
-    p.setPen(QPen(QColor("#38BDF8"), max(2.0, size * 0.06)))
-    p.setBrush(Qt.BrushStyle.NoBrush)
-    p.drawEllipse(QPointF(cx, cy), r, r)
-
-    # Center glowing dot
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#22C55E"))
-    p.drawEllipse(QPointF(cx, cy), size * 0.075, size * 0.075)
-    p.end()
+    painter = QPainter(pm)
+    QSvgRenderer(svg.encode()).render(painter)
+    painter.end()
     return QIcon(pm)
 
 
@@ -80,11 +76,12 @@ class OnboardingDoctorDialog(QDialog):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
+        self.setStyleSheet(STYLE)
         self.config = config
         self._on_test_guide = on_test_guide
 
         self.setWindowTitle(f"{__app_name__} v{__version__} — First-Run Setup & Diagnostics")
-        self.setMinimumSize(680, 500)
+        self.resize(940, 620)
         self.setWindowIcon(build_sightline_icon())
 
         layout = QVBoxLayout(self)
@@ -106,6 +103,7 @@ class OnboardingDoctorDialog(QDialog):
         layout.addWidget(self.status_banner)
 
         self.progress_bar = QProgressBar()
+        self.progress_bar.setTextVisible(False)
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
         layout.addWidget(self.progress_bar)
@@ -120,15 +118,15 @@ class OnboardingDoctorDialog(QDialog):
         self.refresh_btn.clicked.connect(self.refresh_diagnostics)
         btn_row.addWidget(self.refresh_btn)
 
-        self.setup_btn = QPushButton("Auto-Setup / Pull Models")
+        self.setup_btn = QPushButton("Set up models")
         self.setup_btn.clicked.connect(self._launch_runtime_setup)
         btn_row.addWidget(self.setup_btn)
 
-        self.demo_btn = QPushButton("Test Guide Mode Overlay")
+        self.demo_btn = QPushButton("Try Guide Mode Demo")
         self.demo_btn.clicked.connect(self._run_guide_demo)
         btn_row.addWidget(self.demo_btn)
 
-        self.copy_btn = QPushButton("Copy Diagnostics JSON")
+        self.copy_btn = QPushButton("Copy Diagnostics")
         self.copy_btn.clicked.connect(self.copy_diagnostics_json)
         btn_row.addWidget(self.copy_btn)
 
@@ -159,7 +157,9 @@ class OnboardingDoctorDialog(QDialog):
         if getattr(sys, "frozen", False):
             exe_dir = Path(sys.executable).resolve().parent
             candidates.append((exe_dir / "installer" / "setup_runtime.ps1", exe_dir))
-        candidates.append((self.config.data_dir / "installer" / "setup_runtime.ps1", self.config.data_dir))
+        candidates.append(
+            (self.config.data_dir / "installer" / "setup_runtime.ps1", self.config.data_dir)
+        )
 
         matched = next(((s, d) for s, d in candidates if s.exists()), None)
         if sys.platform == "win32" and matched is not None:
@@ -176,14 +176,15 @@ class OnboardingDoctorDialog(QDialog):
                     str(install_dir),
                 ]
             )
-            self.status_banner.setText("Launched runtime installer in PowerShell — click Re-run Doctor once finished.")
+            self.status_banner.setText(
+                "Launched runtime installer in PowerShell — click Re-run Doctor once finished."
+            )
         else:
             self.status_banner.setText(
                 f"Run `ollama pull {self.config.ollama.model}` (or re-run SightlineSetup.exe) to install missing models."
             )
 
     def refresh_diagnostics(self) -> None:
-        import json
 
         self.progress_bar.setValue(25)
         self.status_banner.setText("Checking GPU, 8 GB VRAM env vars, Ollama, Parakeet STT, and DPI…")
@@ -207,10 +208,23 @@ class OnboardingDoctorDialog(QDialog):
             pct = round(100 * passed / total)
             self.progress_bar.setValue(pct)
             if report.ok:
-                self.status_banner.setText(f"✅ All required checks green ({passed}/{total}) — Sightline is ready!")
+                self.status_banner.setText(f"Checks complete  ·  {passed}/{total} passed or skipped")
             else:
-                self.status_banner.setText(f"⚠ Action needed ({passed}/{total} checks green) — see Fix hints below.")
-            self.diag_output.setPlainText(format_doctor_report(report))
+                self.status_banner.setText(f"Action needed  ·  {passed}/{total} passed or skipped")
+            rows = []
+            for check in report.checks:
+                color, mark = {
+                    "ok": ("#54E1BE", "✓ PASS"),
+                    "warn": ("#FFBF59", "! WARN"),
+                    "fail": (ALERT, "× FAIL"),
+                }.get(check.status, ("#B6C4D6", "– SKIP"))
+                hint = f"<br>{escape(check.fix_hint)}" if check.fix_hint else ""
+                rows.append(
+                    f'<tr><td width="90" style="color:{color}">{mark}</td>'
+                    f'<td width="210"><b>{escape(check.name)}</b></td>'
+                    f'<td style="color:#B6C4D6">{escape(check.detail)}{hint}</td></tr>'
+                )
+            self.diag_output.setHtml('<table cellpadding="8" width="100%">' + "".join(rows) + "</table>")
         except Exception as exc:
             self.progress_bar.setValue(0)
             self.status_banner.setText("⚠ Diagnostic check encountered an error")
@@ -231,18 +245,39 @@ class SettingsDialog(QDialog):
 
     def __init__(self, config: SightlineConfig, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setStyleSheet(STYLE)
         self.config = config
         self.setWindowTitle(f"{__app_name__} Settings & VRAM Monitor")
         self.setMinimumWidth(480)
         self.setWindowIcon(build_sightline_icon())
 
-        form = QFormLayout(self)
+        self.resize(820, 510)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 22, 24, 22)
+        layout.setSpacing(16)
+        title = QLabel("Sightline settings")
+        title.setObjectName("title")
+        layout.addWidget(title)
+        self.tabs = QTabWidget()
+        layout.addWidget(self.tabs)
+
+        def page(name: str) -> QFormLayout:
+            widget = QWidget()
+            self.tabs.addTab(widget, name)
+            form = QFormLayout(widget)
+            form.setContentsMargins(22, 22, 22, 22)
+            form.setSpacing(14)
+            return form
+
+        form = page("General")
         self.mode_box = QComboBox()
         for m in OperationMode:
             self.mode_box.addItem(m.value, m)
         self.mode_box.setCurrentText(config.safety.default_mode.value)
         form.addRow("Default Mode:", self.mode_box)
 
+        form.addRow(QLabel("Double-tap Esc to stop Sightline at any time."))
+        form = page("Model & VRAM")
         self.model_edit = QLineEdit(config.ollama.model)
         form.addRow("Ollama Model:", self.model_edit)
 
@@ -250,7 +285,18 @@ class SettingsDialog(QDialog):
         form.addRow("Ollama URL:", self.url_edit)
 
         self.hotkey_edit = QLineEdit(config.voice.ptt_hotkey)
-        form.addRow("Push-to-Talk Hotkey:", self.hotkey_edit)
+        for key, value in (
+            ("OLLAMA_KV_CACHE_TYPE", "q4_0"),
+            ("OLLAMA_NUM_PARALLEL", "1"),
+            ("OLLAMA_MAX_LOADED_MODELS", "1"),
+        ):
+            actual = _get_env_with_registry_fallback(key)
+            badge = QLabel(
+                f"{key}={value}     ·     "
+                + ("Configured" if actual == value else f"Current value   {actual or 'unset'}")
+            )
+            badge.setObjectName("badge")
+            form.addRow(badge)
 
         self.vram_label = QLabel("Click 'Check VRAM' to inspect GPU & Ollama residency.")
         self.vram_label.setWordWrap(True)
@@ -259,7 +305,41 @@ class SettingsDialog(QDialog):
         btn_row = QHBoxLayout()
         vram_btn = QPushButton("Check VRAM")
         vram_btn.clicked.connect(lambda _checked=False: self.refresh_vram_status())
-        btn_row.addWidget(vram_btn)
+        form.addRow("", vram_btn)
+        form = page("Voice & Hotkeys")
+        form.addRow("Push to talk", self.hotkey_edit)
+        self.recorder = QKeySequenceEdit()
+        self.recorder.setMaximumSequenceLength(1)
+        self.recorder.editingFinished.connect(self._record)
+        form.addRow("Record shortcut", self.recorder)
+        form.addRow(QLabel("Select the recorder and press a shortcut. Save to apply it."))
+        form.addRow("Speech recognition", QLabel("Parakeet V3   /   Local CPU inference"))
+        form.addRow("Emergency stop", QLabel("Esc twice"))
+        form = page("Safety Modes")
+        for mode, detail in zip(
+            OperationMode,
+            [
+                dict(
+                    guide="Annotations only",
+                    dry_run="Preview input without sending it",
+                    background="UI Automation only",
+                    drive="Mouse and keyboard with safety checks",
+                )[m.value]
+                for m in OperationMode
+            ],
+            strict=True,
+        ):
+            form.addRow(
+                QLabel(f'<b style="color:{ACCENTS[mode.value]}">{mode.value.upper()}</b>'),
+                QLabel(detail),
+            )
+        form = page("Diagnostics")
+        self.diag_label = QLabel("Run local checks and copy the report as JSON.")
+        form.addRow(self.diag_label)
+        copy = QPushButton("Copy Diagnostics")
+        copy.clicked.connect(self._copy)
+        form.addRow(copy)
+        btn_row.addStretch()
 
         save_btn = QPushButton("Save")
         save_btn.clicked.connect(self._save)
@@ -267,7 +347,18 @@ class SettingsDialog(QDialog):
         cancel_btn.clicked.connect(self.reject)
         btn_row.addWidget(save_btn)
         btn_row.addWidget(cancel_btn)
-        form.addRow(btn_row)
+        save_btn.setDefault(True)
+        layout.addLayout(btn_row)
+
+    def _record(self) -> None:
+        keys = self.recorder.keySequence().toString().lower().replace("meta", "win")
+        if keys:
+            self.hotkey_edit.setText(keys)
+
+    def _copy(self) -> None:
+        report = asyncio.run(run_doctor(self.config, offline=False))
+        QApplication.clipboard().setText(json.dumps(report.to_dict(), indent=2))
+        self.diag_label.setText("Copied local diagnostics to the clipboard.")
 
     def refresh_vram_status(self, offline: bool = False) -> None:
         """Query local GPU telemetry and live Ollama `/api/ps` VRAM residency."""
@@ -306,6 +397,7 @@ class CommandPaletteDialog(QDialog):
 
     def __init__(self, mode: OperationMode, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setStyleSheet(STYLE)
         self.setWindowTitle(f"Ask {__app_name__} ({mode.value.replace('_', '-').upper()})")
         self.setWindowFlags(self.windowFlags() | Qt.WindowType.WindowStaysOnTopHint)
         self.setMinimumWidth(480)
@@ -355,7 +447,14 @@ class SightlineTrayApp:
         self.tray.setToolTip(f"{__app_name__} v{__version__} ({self._current_mode.value})")
         self.tray.activated.connect(self._on_tray_activated)
 
+        self._icons = {
+            s: build_sightline_icon(state=s) for s in ("idle", "active", "listening", "error")
+        }
         self._menu = QMenu()
+        self._menu.setStyleSheet(STYLE)
+        self._state_timer = QTimer(self.tray)
+        self._state_timer.timeout.connect(self._refresh_icon)
+        self._state_timer.start(250)
         menu = self._menu
         ask_act = QAction("Ask Sightline (Text)…", menu)
         ask_act.triggered.connect(self.show_command_palette)
@@ -372,7 +471,7 @@ class SightlineTrayApp:
             self._mode_actions[mode] = act
 
         menu.addSeparator()
-        demo_act = QAction("Test Guide Mode Overlay", menu)
+        demo_act = QAction("Try Guide Mode Demo", menu)
         demo_act.triggered.connect(self.trigger_guide_demo)
         menu.addAction(demo_act)
 
@@ -386,7 +485,9 @@ class SightlineTrayApp:
 
         menu.addSeparator()
         clear_act = QAction("Clear Overlays", menu)
-        clear_act.triggered.connect(lambda: self.overlay.apply_ipc_message({"type": "overlay.clear", "data": {}}))
+        clear_act.triggered.connect(
+            lambda: self.overlay.apply_ipc_message({"type": "overlay.clear", "data": {}})
+        )
         menu.addAction(clear_act)
 
         quit_act = QAction("Quit Sightline", menu)
@@ -395,6 +496,20 @@ class SightlineTrayApp:
 
         self.tray.setContextMenu(self._menu)
         self.tray.show()
+
+    def _refresh_icon(self) -> None:
+        state = self.overlay._status_state
+        name = (
+            "idle"
+            if state == OverlayState.IDLE
+            else "listening"
+            if state == OverlayState.LISTENING
+            else "error"
+            if state in (OverlayState.ERROR, OverlayState.STOPPED, OverlayState.CONFIRM)
+            else "active"
+        )
+        if self.tray.icon().cacheKey() != self._icons[name].cacheKey():
+            self.tray.setIcon(self._icons[name])
 
     def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason == QSystemTrayIcon.ActivationReason.DoubleClick:
@@ -441,7 +556,7 @@ class SightlineTrayApp:
                     "kind": "box",
                     "rect": box.to_dict(),
                     "text": "1. Sightline Guide Highlight",
-                    "color": "#22C55E",
+                    "color": "#70CCFF",
                     "duration_ms": 5500,
                 },
             }

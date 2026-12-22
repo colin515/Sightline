@@ -71,3 +71,6 @@ Keep foreground HWND and UIA runtime ID through pruning. Reject replacement cont
 
 ## DEC-014 • Separate installation and runtime readiness
 Return code 10 for an incomplete runtime after app installation. Preserve partial downloads and safe offline smoke checks. CLI runs deny actions needing interactive confirmation.
+
+## DEC-015 • Input surfaces and geometry
+Keep the full desktop window transparent to input. Give the confirmation card and draggable pill separate small input windows. Reserve all visible targets before placing cards and bound each card to its own display.

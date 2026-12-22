@@ -43,8 +43,11 @@ class QtDirectOverlayBridge:
             entry = self._pending_confirms.pop(request_id, None)
         if entry is not None:
             loop, fut = entry
-            if not fut.done():
-                loop.call_soon_threadsafe(fut.set_result, approved)
+            def settle() -> None:
+                if not fut.done():
+                    fut.set_result(approved)
+            if not loop.is_closed():
+                loop.call_soon_threadsafe(settle)
 
     def _emit(self, msg_type: str, data: dict[str, Any]) -> None:
         self._bus.message_received.emit({"type": msg_type, "data": data})
@@ -187,6 +190,7 @@ class QtDirectOverlayBridge:
         try:
             return await asyncio.wait_for(fut, timeout=timeout_s)
         except TimeoutError:
+            return False
+        finally:
             with self._lock:
                 self._pending_confirms.pop(req_id, None)
-            return False

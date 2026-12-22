@@ -75,9 +75,12 @@ def _launch_desktop_app(config: SightlineConfig) -> int:
 
     vrect = get_virtual_screen_rect()
     overlay = SightlineOverlayWindow(virtual_rect=vrect)
+    from sightline.win32.dpi import list_monitors
+    overlay._monitors=[m.rect for m in list_monitors()]
     overlay.show()
 
     def _sync_screens(*_args: object) -> None:
+        overlay._monitors=[m.rect for m in list_monitors()]
         overlay.update_virtual_rect(get_virtual_screen_rect())
 
     app.screenAdded.connect(_sync_screens)

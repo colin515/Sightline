@@ -75,9 +75,16 @@ def place_callout_rect(
         shift = (card_height + 10) * mult
         candidates.append(Rect(ref.right + gap, ref.y + shift, card_width, card_height))
         candidates.append(Rect(ref.right + gap, ref.y - shift, card_width, card_height))
-        candidates.append(Rect(ref.center_x - card_width // 2, ref.bottom + gap + shift, card_width, card_height))
         candidates.append(
-            Rect(ref.center_x - card_width // 2, ref.y - card_height - gap - shift, card_width, card_height)
+            Rect(ref.center_x - card_width // 2, ref.bottom + gap + shift, card_width, card_height)
+        )
+        candidates.append(
+            Rect(
+                ref.center_x - card_width // 2,
+                ref.y - card_height - gap - shift,
+                card_width,
+                card_height,
+            )
         )
         candidates.append(Rect(ref.x - card_width - gap, ref.y + shift, card_width, card_height))
         candidates.append(Rect(ref.x - card_width - gap, ref.y - shift, card_width, card_height))
@@ -99,4 +106,21 @@ def place_callout_rect(
             best_key = key
             best_rect = clamped
 
+    if best_key[0]:
+        # A free rectangle can slide up/left until it meets an obstacle or the edge.
+        xs = {screen_bounds.x + margin, *(r.right + 1 for r in avoid_rects)}
+        ys = {screen_bounds.y + margin, *(r.bottom + 1 for r in avoid_rects)}
+        for x in sorted(xs):
+            for y in sorted(ys):
+                trial = Rect(x, y, card_width, card_height)
+                if (
+                    trial.right > screen_bounds.right - margin
+                    or trial.bottom > screen_bounds.bottom - margin
+                ):
+                    continue
+                if x < screen_bounds.x + margin or y < screen_bounds.y + margin:
+                    continue
+                dist = abs(trial.center_x - anchor_x) + abs(trial.center_y - anchor_y)
+                if (0, 0, dist) < best_key and not any(trial.intersects(r) for r in avoid_rects):
+                    best_key, best_rect = (0, 0, dist), trial
     return best_rect

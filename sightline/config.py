@@ -87,8 +87,8 @@ class OverlayConfig(BaseModel):
     host: str = "127.0.0.1"
     port: int = 47821
     default_duration_ms: int = 6000
-    accent_color: str = "#38BDF8"
-    guide_color: str = "#22C55E"
+    accent_color: str = "#54E1BE"
+    guide_color: str = "#70CCFF"
     warn_color: str = "#F59E0B"
     danger_color: str = "#EF4444"
     pill_opacity: float = 0.92
