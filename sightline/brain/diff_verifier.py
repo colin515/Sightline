@@ -175,7 +175,7 @@ class DiffVerifier:
                 and text_in_field
                 and any(
                     k in matched_el_after.name.lower()
-                    for k in ("search", "url", "address", "query", "find")
+                    for k in ("search", "url", "address", "query", "find", "suche", "suchen", "adresse")
                 )
             ):
                 return VerificationResult(

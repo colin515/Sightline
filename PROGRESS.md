@@ -13,10 +13,10 @@
 | **Phase 5** | Single All-in-One Windows Installer (`SightlineSetup.exe`) | ✅ Completed | PyInstaller spec, PerMonitorV2 manifest, generated `.ico`, `SightlineSetup.iss`, automated `setup_runtime.ps1`, `build_installer.ps1` |
 | **Phase 6** | Real Windows CI Build & Verification (`windows-latest`) | ✅ Completed | **GREEN** (run `50921162417`): 97/97 native Windows tests passed, `SightlineSetup.exe` compiled & uploaded (`SightlineSetup-Windows-x64`) |
 | **Phase 7** | Polished README & First-Run Onboarding UX | ✅ Completed | Wrote `README.md` with Mermaid architecture, RTX 3060 Ti VRAM budget, Freefall comparison, and 1-click install guide |
-| **Phase 8+** | Continuous Hardening, Fuzzing, Benchmarks & Polish Loop | 🔄 In Progress | Cycles 20–21: Crash-atomic `SightlineConfig.save` (`os.replace`), live Ollama `/api/ps` VRAM residency in `SettingsDialog`, 1-char-chunk `<think>` stream parser stress tests, and 181-test suite |
+| **Phase 8+** | Continuous Hardening, Fuzzing, Benchmarks & Polish Loop | 🔄 In Progress | Cycles 24–25: Fixed PySide6 `QMenu` dangling-pointer bug in `SightlineTrayApp`, explicit 64-bit `CloseHandle` signatures in `SingleInstanceLock`, German search-bar (`Suche`/`Suchen`/`Adresse`) detection in `DiffVerifier`, native Windows Named Mutex contention tests, and **209-test suite (78% Linux / ~86% Windows)** |
 
 ## Metrics & Benchmarks
-- **Test suite:** 181 tests (180 Linux + 181 native Windows CI), 0 failed, 0 warnings
+- **Test suite:** **209 tests** (208 Linux + 209 native Windows CI), 0 failed, 0 warnings
 - **Ruff / Mypy:** 0 ruff errors, 0 mypy errors (Linux + `--platform win32` + real Windows)
 - **InstantRouter latency:** `0.013 ms` mean / `0.042 ms` p99 (target <2 ms) — 110+ EN + DE/CH zero-LLM commands
 - **2560×1440 → 1280×720 capture + mask + diff + JPEG:** **`7.54 ms` on Windows** / `10.45 ms` on Linux (target <15 ms; down from `97.84 ms`!)
@@ -24,7 +24,7 @@
 - **Prompt, Qwen3, Homoglyph & Safety 52-scenario benchmark:** **`100.0%` (52/52)**, `0.36 ms` time-to-first-action
 - **Live Ollama (`v0.40.25`) + `qwen3.5:0.8b` multimodal regression:** `bench/verify_live_ollama.py` `all_passed: true` — Guide Mode completes in **1 turn (`status: "done"`)** + hardcoded `SafetyGate` blocks prompt injection with 0 OS inputs
 - **Live CPU STT:** Parakeet TDT 0.6B v3 ONNX CPU (~263 ms/utterance, offline SHA-256 verified) & faster-whisper int8 CPU verified on spoken WAVs
-- **Windows CI (`windows-latest`):** ✅ GREEN (`50997988534` — **11 consecutive green Windows builds**, real silent `SightlineSetup.exe` install → installed CLI verify → silent uninstall PASSED!)
+- **Windows CI (`windows-latest`):** ✅ GREEN (`50998883463` — **13 consecutive green Windows builds**, real silent `SightlineSetup.exe` install → installed CLI verify → silent uninstall PASSED!)
 
 ## Commit History
 - `1fca221` — Phase 1: Freefall v0.3.0 audit, `DECISIONS.md`, `PROGRESS.md`
@@ -47,9 +47,11 @@
 - `c29f45c` — Cycles 12–13: Live `qwen3.5` regression script, Guide Mode single-turn auto-completion, `HKCU\Environment` fallback in `doctor.py`, `OllamaClient` restart lock & `thinking_chars` telemetry, `v*` GitHub Release workflow, 169-test suite (GREEN Windows CI `50996607174`)
 - `a06b9ad` — Cycles 14–15: Drive-mode click ripples wired end-to-end, automatic 14-day telemetry log rotation, Onboarding **Copy Diagnostics JSON** button, live `qwen3.5:0.8b` single-turn `status: "done"` confirmation, 172-test suite (GREEN Windows CI `50997486163`)
 - `5202651` — Cycles 16–17: Dynamic multi-monitor hot-plug overlay geometry sync, deep `capture.py` password-redaction & `uia_tree.py` pruning tests, 52-scenario benchmark (`100.0%`), 176-test suite (GREEN Windows CI `50997988534`)
-- `5f93493` — Cycles 18–19: Timing-safe `OverlayIPCServer` token validation, non-dict/bad-UTF-8 frame filtering, fail-safe mid-confirmation disconnect denial, `README.md` + walkthrough refresh, 178-test suite
-- Cycles 20–21 — Crash-atomic `SightlineConfig.save` (`os.replace`), live Ollama `/api/ps` VRAM residency in `SettingsDialog`, 1-char-chunk `<think>` parser stress tests, 181-test suite
+- `5f93493` — Cycles 18–19: Timing-safe `OverlayIPCServer` token validation, non-dict/bad-UTF-8 frame filtering, fail-safe mid-confirmation disconnect denial, `README.md` + walkthrough refresh, 178-test suite (GREEN Windows CI `50998442667`)
+- `42cd295` — Cycles 20–21: Crash-atomic `SightlineConfig.save` (`os.replace`), live Ollama `/api/ps` VRAM residency in `SettingsDialog`, 1-char-chunk `<think>` parser stress tests, 181-test suite (GREEN Windows CI `50998883463`)
+- `78a6828` — Cycles 22–23: EN + DE/CH ASR hesitation filler stripping, natural German verb-final scroll (`nach unten scrollen`), file-in-app `_OPEN_APP_RE` guard, `SightlineTrayApp` tests, 197-test suite
+- Cycles 24–25 — Fixed PySide6 `QMenu` dangling-pointer bug in `SightlineTrayApp`, explicit 64-bit `CloseHandle` in `SingleInstanceLock`, German search-bar `DiffVerifier` detection, native Windows Named Mutex contention & VK resolution tests, **209-test suite**
 
 ## Active Continuous Improvement Backlog
-1. **Cycle 22 — `InstantRouter` Precision & Voice-Transcript Fuzzing:** Audit `InstantRouter` against natural Whisper/Parakeet punctuation/filler quirks (`"uh, scroll down please."`, `"hey sightline, next tab!"`, `"bitte nach unten scrollen."`) and verify zero false positives on complex goals!
-2. **Cycle 23 — `SightlineTrayApp` Interactive Tests & `v0.1.0` Release Readiness Audit:** Verify `SightlineTrayApp` mode switching, Guide Mode demo overlay invocation, and clean repository hygiene (zero stray temp files, clean `git status`, green Windows CI).
+1. **Cycle 26 — `AgentLoop` Streaming Mid-Turn Error & Multi-Action Edge Audit:** Audit streaming flush edge cases (e.g., partial line truncation when `done_reason == "length"` vs normal EOF, `bg_unsupported` fallback note clarity, and `focus_not_found` feedback injection) and add dedicated regression tests pushing `agent_loop.py` coverage above 85%.
+2. **Cycle 27 — Tag `v0.1.0` Release Readiness & Full Final Audit:** Verify every file in `installer/`, `sightline/`, `docs/`, and `.github/workflows/` is spotless, and keep iterating on latency, safety, and UX polish.

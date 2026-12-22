@@ -50,6 +50,8 @@ class SingleInstanceLock:
             if not handle:
                 return False
             if err == ERROR_ALREADY_EXISTS:
+                kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+                kernel32.CloseHandle.restype = wintypes.BOOL
                 kernel32.CloseHandle(handle)
                 return False
             self._mutex_handle = int(handle)
@@ -79,6 +81,8 @@ class SingleInstanceLock:
         if sys.platform == "win32" and self._mutex_handle is not None:
             try:
                 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+                kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+                kernel32.CloseHandle.restype = wintypes.BOOL
                 kernel32.CloseHandle(wintypes.HANDLE(self._mutex_handle))
             except Exception:
                 pass

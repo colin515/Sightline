@@ -93,6 +93,9 @@ def test_sightline_tray_app_mode_switching_and_guide_demo(qt_app: Any, tmp_path:
         assert "demo-callout" in overlay._items
     finally:
         tray_app.tray.hide()
+        tray_app.tray.setContextMenu(None)
+        tray_app._menu.deleteLater()
+        tray_app.tray.deleteLater()
         overlay.close()
         overlay.deleteLater()
         qt_app.processEvents()

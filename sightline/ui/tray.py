@@ -342,7 +342,8 @@ class SightlineTrayApp:
         self.tray = QSystemTrayIcon(build_sightline_icon())
         self.tray.setToolTip(f"{__app_name__} v{__version__} ({self._current_mode.value})")
 
-        menu = QMenu()
+        self._menu = QMenu()
+        menu = self._menu
         ask_act = QAction("Ask Sightline (Text)…", menu)
         ask_act.triggered.connect(self.show_command_palette)
         menu.addAction(ask_act)
@@ -379,7 +380,7 @@ class SightlineTrayApp:
         quit_act.triggered.connect(self._quit)
         menu.addAction(quit_act)
 
-        self.tray.setContextMenu(menu)
+        self.tray.setContextMenu(self._menu)
         self.tray.show()
 
     def show_command_palette(self) -> None:
