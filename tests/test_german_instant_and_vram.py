@@ -68,3 +68,16 @@ def test_settings_vram_monitor_and_onboarding_setup_button(qt_app: QApplication,
     odlg.close()
     odlg.deleteLater()
     qt_app.processEvents()
+
+
+def test_german_tasky_open_guard_and_small_repeat_scroll() -> None:
+    router = InstantRouter()
+    # 3-word German multi-step commands must fall through to VLM rather than focus()
+    assert router.match("Öffne Chrome und klicke") is None
+    assert router.match("Starte Edge dann suche") is None
+
+    # German small repeat-scroll ("noch ein bisschen") halves previous scroll step
+    first = router.match("nach unten 8", now=100.0)
+    assert first is not None and first[0].args == {"direction": "down", "amount": 8}
+    repeat = router.match("noch ein bisschen", now=102.0)
+    assert repeat is not None and repeat[0].args == {"direction": "down", "amount": 4}

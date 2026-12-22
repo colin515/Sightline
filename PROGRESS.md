@@ -147,3 +147,11 @@ Reproduced late speech dispatch after stop with an interrupted transcription fix
 
 ## Online installer regression
 Run 51019802247 passed compilation and offline install/uninstall. Online setup failed loading the Authenticode cmdlet under inherited PowerShell module paths. Isolated Windows PowerShell modules and excluded the build-time Doctor report. All 30 targeted regression tests passed locally.
+
+## Cycles 47–49 (`v0.1.2` Release)
+- Re-verified live local Ollama (`v0.40.25`) + `qwen3.5:0.8b` (`bench/verify_live_ollama.py` `all_passed: true` — 1-turn Guide Mode + hardcoded `SafetyGate` prompt-injection defense).
+- Upgraded `asks_for_secret()` in `sightline/brain/parser.py` with `fold_confusables()` (homoglyph & zero-width-space folding) and German/Swiss-German credential phishing rules (verb-first & verb-final: `Passwort`, `Kennwort`, `Kreditkartennummer`, `Bestätigungscode`, `Sicherheitscode`, `2FA-Code`, `TAN`, `PIN`).
+- Added German multi-step `_TASKY_WORDS` guard (`und`/`dann`/`klicke`/`suche`/`markiere`/`erkläre`/`zeige`) and German small repeat-scroll halving (`noch ein bisschen`) in `sightline/brain/instant.py`.
+- Closed `MssScreenCapturer` cleanly in `sightline/cli.py run` (`if hasattr(capturer, "close"): capturer.close()`).
+- Expanded `bench/benchmark_suite.py` to **70/70 (`100.0%`)** scenarios (`0.0147 ms` InstantRouter, `10.26 ms` mean / `8.57 ms` min 2560×1440 capture, `5.66 ms` UIA pruning) and **346 tests** total.
+- Bumped version to **`0.1.2`** across `sightline/__init__.py`, `pyproject.toml`, `installer/SightlineSetup.iss`, and `README.md`, regenerated `docs/verification/`, and tagged **`v0.1.2`**!

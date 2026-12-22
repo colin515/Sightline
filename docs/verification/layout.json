@@ -8,7 +8,7 @@
   "01_guide_mode_crowded.png": [
     1440,
     900,
-    247
+    241
   ],
   "2": {
     "cards": 1,
@@ -18,7 +18,7 @@
   "02_dry_run_preview.png": [
     1440,
     900,
-    166
+    165
   ],
   "3": {
     "cards": 1,
@@ -28,7 +28,7 @@
   "03_drive_mode_active.png": [
     1440,
     900,
-    164
+    171
   ],
   "modal_buttons": 2,
   "4": {
@@ -39,7 +39,7 @@
   "04_safety_confirm_modal.png": [
     1440,
     900,
-    184
+    191
   ],
   "9": {
     "cards": 12,
@@ -49,7 +49,7 @@
   "09_collision_stress_test.png": [
     1440,
     900,
-    219
+    222
   ],
   "dialog5": {
     "checked_controls": 13,
@@ -58,7 +58,7 @@
   "05_settings_model_vram.png": [
     820,
     552,
-    105
+    152
   ],
   "dialog6": {
     "checked_controls": 12,
@@ -67,7 +67,7 @@
   "06_settings_voice_hotkeys.png": [
     820,
     552,
-    83
+    114
   ],
   "dialog7": {
     "checked_controls": 8,
@@ -76,7 +76,7 @@
   "07_onboarding_doctor.png": [
     940,
     620,
-    158
+    251
   ],
   "dpi1": {
     "cards": 1,
@@ -101,11 +101,11 @@
   "08_dpi_scaling_matrix.png": [
     2000,
     520,
-    140
+    143
   ],
   "10_test_results_dashboard.png": [
     1100,
     590,
-    87
+    92
   ]
 }

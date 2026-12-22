@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sightline"
-version = "0.1.1"
+version = "0.1.2"
 description = "100% local, Windows-native desktop AI assistant powered by Ollama (qwen3.5:9b) and CPU Parakeet V3 ONNX"
 readme = "README.md"
 requires-python = ">=3.11"

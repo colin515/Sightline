@@ -203,6 +203,8 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 return 0 if res.status in ("done", "asked") else 1
             finally:
+                if hasattr(capturer, "close"):
+                    capturer.close()
                 await llm.aclose()
 
         return asyncio.run(_exec())

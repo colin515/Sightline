@@ -16,7 +16,9 @@ _POLITE_PREFIX = re.compile(
 )
 _POLITE_SUFFIX = re.compile(r"[\s,]*(?:please|bitte|now|jetzt|thanks|danke|thank\s+you)[\s.!?]*$", re.IGNORECASE)
 _TASKY_WORDS = re.compile(
-    r"\b(?:and|then|after|before|into|onto|where|which|that|because|until|while|click|type|search|find|highlight|explain|show)\b",
+    r"\b(?:and|then|after|before|into|onto|where|which|that|because|until|while|"
+    r"click|type|search|find|highlight|explain|show|"
+    r"und|dann|danach|bevor|klicke|tippe|suche|markiere|erkläre|erklaere|zeige)\b",
     re.IGNORECASE,
 )
 
@@ -231,7 +233,7 @@ _DE_SCROLL_RE = re.compile(
 )
 _REPEAT_SCROLL_RE = re.compile(
     r"^(?:scroll\s+more|keep\s+scrolling|a\s+little\s+more|more|"
-    r"weiter\s+scrollen|noch\s+mehr|ein\s+bisschen\s+weiter)$",
+    r"weiter\s+scrollen|noch\s+mehr|noch\s+ein\s+bisschen|ein\s+bisschen\s+weiter)$",
     re.IGNORECASE,
 )
 _TAB_NUM_RE = re.compile(r"^(?:go\s+to|switch\s+to|open|gehe\s+zu|wechsle\s+zu)?\s*tab\s+([1-8])$", re.IGNORECASE)
@@ -447,7 +449,7 @@ class InstantRouter:
             if 0.0 <= (ts - self._last_scroll.timestamp) <= self.REPEAT_WINDOW_S:
                 amount = (
                     max(1, self._last_scroll.amount // 2)
-                    if "little" in low
+                    if ("little" in low or "bisschen" in low or "wenig" in low)
                     else self._last_scroll.amount
                 )
                 direction = self._last_scroll.direction

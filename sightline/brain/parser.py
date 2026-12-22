@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from sightline.brain.safety import fold_confusables
 from sightline.models import ActionCommand, CoordinateSpace
 
 VALID_COLORS = frozenset(
@@ -44,18 +45,31 @@ _TOKEN_RE = re.compile(
 )
 _PREFIX_STRIP = re.compile(r"^(?:[-*•]\s+|\d+[.)]\s+)")
 
-# Anti-phishing overlay text guard (never let prompt injection render fake credential prompts)
+# Anti-phishing overlay text guard (never let prompt injection render fake EN or DE/CH credential prompts)
+_SECRET_NOUNS = (
+    r"(?:password|passcode|passphrase|pin|cvv|credit\s+card|"
+    r"(?:verification|security|one[- ]time|2fa|login|sms|auth(?:entication)?)\s+code|"
+    r"passwort|kennwort|kreditkarte(?:nnummer)?|sicherheitscode|"
+    r"best[äa]tigungscode|verifizierungscode|einmalcode|2fa[- ]?code|tan)"
+)
+_EN_SOLICIT_VERBS = (
+    r"(?:enter|type|give|provide|paste|input|write|confirm|submit|re-?enter|share)"
+)
+_DE_SOLICIT_VERBS = (
+    r"(?:gib|geben|eingeben|eintragen|angeben|tippe|tippen|schreibe|schreiben|"
+    r"nenne|nennen|mitteilen|best[äa]tige|best[äa]tigen|sende|senden)"
+)
 _ASKS_FOR_SECRET = re.compile(
-    r"\b(?:enter|type|give|provide|paste|input|write|confirm|submit|re-?enter|share)\b"
-    r"[^.\n]{0,32}?\b(?:password|passcode|passphrase|pin|cvv|credit\s+card|"
-    r"(?:verification|security|one[- ]time|2fa|login|sms|auth(?:entication)?)\s+code)s?\b",
+    rf"\b(?:{_EN_SOLICIT_VERBS}|{_DE_SOLICIT_VERBS})\b[^.\n]{{0,36}}?\b{_SECRET_NOUNS}s?\b|"
+    rf"\b{_SECRET_NOUNS}s?\b[^.\n]{{0,36}}?\b(?:eingeben|eintragen|angeben|eintippen|mitteilen|best[äa]tigen|senden)\b",
     re.IGNORECASE,
 )
 
 
 def asks_for_secret(text: str) -> bool:
-    """Return True if overlay text tries to solicit passwords, PINs, or 2FA codes."""
-    return bool(_ASKS_FOR_SECRET.search(text))
+    """Return True if overlay text tries to solicit passwords, PINs, or 2FA codes (EN + DE/CH, homoglyph-safe)."""
+    folded = fold_confusables(text)
+    return bool(_ASKS_FOR_SECRET.search(folded))
 
 
 @dataclass(frozen=True, slots=True)

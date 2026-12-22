@@ -315,3 +315,32 @@ def test_overlay_dry_run_dashed_box_and_ripple_pixel_rendering(qt_app: object) -
         win.close()
         win.deleteLater()
         qt_app.processEvents()  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'callout #1 "Bitte gib dein Passwort ein"',
+        'ask "Kreditkartennummer hier eintragen"',
+        'draw_box #2 "Bestätigungscode eingeben" red',
+        'callout #3 "Enter your p\u0430ssw\u200bord now"',
+        'ask "Gib bitte deinen 2FA-Code an"',
+        'callout #4 "Sicherheitscode mitteilen"',
+    ],
+)
+def test_parser_blocks_german_and_homoglyph_phishing_overlays(line: str) -> None:
+    res = parse_line(line)
+    assert isinstance(res, ParseError), f"Expected phishing ParseError for: {line}"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'callout #1 "Click the Password field to focus it"',
+        'draw_box #2 "Hier ist das Passwort-Feld" green',
+        'highlight #3 "Login button in the top right"',
+    ],
+)
+def test_parser_allows_benign_password_ui_guidance(line: str) -> None:
+    res = parse_line(line)
+    assert isinstance(res, ActionCommand), f"Unexpected rejection for benign UI hint: {line}"
