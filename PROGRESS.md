@@ -13,18 +13,18 @@
 | **Phase 5** | Single All-in-One Windows Installer (`SightlineSetup.exe`) | ✅ Completed | PyInstaller spec, PerMonitorV2 manifest, generated `.ico`, `SightlineSetup.iss`, automated `setup_runtime.ps1`, `build_installer.ps1` |
 | **Phase 6** | Real Windows CI Build & Verification (`windows-latest`) | ✅ Completed | **GREEN** (run `50921162417`): 97/97 native Windows tests passed, `SightlineSetup.exe` compiled & uploaded (`SightlineSetup-Windows-x64`) |
 | **Phase 7** | Polished README & First-Run Onboarding UX | ✅ Completed | Wrote `README.md` with Mermaid architecture, RTX 3060 Ti VRAM budget, Freefall comparison, and 1-click install guide |
-| **Phase 8+** | Continuous Hardening, Fuzzing, Benchmarks & Polish Loop | 🔄 In Progress | Cycle 26: Explicit `focus_not_found` recovery feedback + unified EOF-flush error handling in `AgentLoop` (`agent_loop.py` 82%), truncation/error/stuck-breaker regression suite, and **212-test suite (78% Linux / ~86% Windows)** |
+| **Phase 8+** | Continuous Hardening, Fuzzing, Benchmarks & Polish Loop | 🔄 In Progress | Cycles 28–31: Fixed Windows path `\\n`/`\\t` unquoting, `wait 1s` seconds parsing, unquoted multi-word `ask`/`done`, globally closest `place_callout_rect`, 64-bit `HMONITOR`/`OpenProcess` ctypes in `dpi.py` & `uia_tree.py`, bounded PTT buffer + stereo downmix in `stt.py`, dynamic multi-line `highlight` & confirmation modal height in `overlay_app.py`, `OllamaClient` premature-EOF & loopback check, `setup_runtime.ps1` cleanup/port 11434 diagnostics, `hotkeys.py` Ctrl+letter/PTT guard, and `GH_REPO` fix for `v0.1.0` Release (**234 tests**, 79% Linux / ~87% Windows) |
 
 ## Metrics & Benchmarks
-- **Test suite:** **212 tests** (211 Linux + 212 native Windows CI), 0 failed, 0 warnings
+- **Test suite:** **234 tests** (233 Linux + 234 native Windows CI), 0 failed, 0 warnings
 - **Ruff / Mypy:** 0 ruff errors, 0 mypy errors (Linux + `--platform win32` + real Windows)
-- **InstantRouter latency:** `0.013 ms` mean / `0.042 ms` p99 (target <2 ms) — 110+ EN + DE/CH zero-LLM commands
-- **2560×1440 → 1280×720 capture + mask + diff + JPEG:** **`7.54 ms` on Windows** / `10.45 ms` on Linux (target <15 ms; down from `97.84 ms`!)
-- **UIA pruning (350 → 80 elements):** `4.39 ms`, ~827 tokens
-- **Prompt, Qwen3, Homoglyph & Safety 52-scenario benchmark:** **`100.0%` (52/52)**, `0.36 ms` time-to-first-action
+- **InstantRouter latency:** `0.017 ms` mean / `0.093 ms` p99 (target <2 ms) — 110+ EN + DE/CH zero-LLM commands
+- **2560×1440 → 1280×720 capture + mask + diff + JPEG:** **`7.54 ms` on Windows** / `9.18–12.0 ms` on Linux (target <15 ms; down from `97.84 ms`!)
+- **UIA pruning (350 → 80 elements):** `5.82 ms`, ~827 tokens
+- **Prompt, Qwen3, Homoglyph & Safety 52-scenario benchmark:** **`100.0%` (52/52)**, `0.31 ms` time-to-first-action
 - **Live Ollama (`v0.40.25`) + `qwen3.5:0.8b` multimodal regression:** `bench/verify_live_ollama.py` `all_passed: true` — Guide Mode completes in **1 turn (`status: "done"`)** + hardcoded `SafetyGate` blocks prompt injection with 0 OS inputs
 - **Live CPU STT:** Parakeet TDT 0.6B v3 ONNX CPU (~263 ms/utterance, offline SHA-256 verified) & faster-whisper int8 CPU verified on spoken WAVs
-- **Windows CI (`windows-latest`):** ✅ GREEN (`50998883463` — **13 consecutive green Windows builds**, real silent `SightlineSetup.exe` install → installed CLI verify → silent uninstall PASSED!)
+- **Windows CI (`windows-latest`):** ✅ GREEN (`51000233071` & `51000615872` — **16 consecutive green Windows builds**, real silent `SightlineSetup.exe` install → installed CLI verify → silent uninstall PASSED!)
 
 ## Commit History
 - `1fca221` — Phase 1: Freefall v0.3.0 audit, `DECISIONS.md`, `PROGRESS.md`
@@ -49,10 +49,13 @@
 - `5202651` — Cycles 16–17: Dynamic multi-monitor hot-plug overlay geometry sync, deep `capture.py` password-redaction & `uia_tree.py` pruning tests, 52-scenario benchmark (`100.0%`), 176-test suite (GREEN Windows CI `50997988534`)
 - `5f93493` — Cycles 18–19: Timing-safe `OverlayIPCServer` token validation, non-dict/bad-UTF-8 frame filtering, fail-safe mid-confirmation disconnect denial, `README.md` + walkthrough refresh, 178-test suite (GREEN Windows CI `50998442667`)
 - `42cd295` — Cycles 20–21: Crash-atomic `SightlineConfig.save` (`os.replace`), live Ollama `/api/ps` VRAM residency in `SettingsDialog`, 1-char-chunk `<think>` parser stress tests, 181-test suite (GREEN Windows CI `50998883463`)
-- `78a6828` — Cycles 22–23: EN + DE/CH ASR hesitation filler stripping, natural German verb-final scroll (`nach unten scrollen`), file-in-app `_OPEN_APP_RE` guard, `SightlineTrayApp` tests, 197-test suite
-- `0404c0f` — Cycles 24–25: Fixed PySide6 `QMenu` dangling-pointer bug in `SightlineTrayApp`, explicit 64-bit `CloseHandle` in `SingleInstanceLock`, German search-bar `DiffVerifier` detection, native Windows Named Mutex contention & VK resolution tests, 209-test suite
-- Cycle 26 — Explicit `focus_not_found` recovery feedback + unified EOF-flush error handling in `AgentLoop` (`agent_loop.py` 82%), truncation/error/stuck-breaker tests, **212-test suite**
+- `78a6828` — Cycles 22–23: EN + DE/CH ASR hesitation filler stripping, natural German verb-final scroll (`nach unten scrollen`), file-in-app `_OPEN_APP_RE` guard, `SightlineTrayApp` tests, 197-test suite (GREEN Windows CI `50999356373`)
+- `0404c0f` — Cycles 24–25: Fixed PySide6 `QMenu` dangling-pointer bug in `SightlineTrayApp`, explicit 64-bit `CloseHandle` in `SingleInstanceLock`, German search-bar `DiffVerifier` detection, native Windows Named Mutex contention & VK resolution tests, 209-test suite (GREEN Windows CI `50999872267`)
+- `6f00201` — Cycle 26: Explicit `focus_not_found` recovery feedback + unified EOF-flush error handling in `AgentLoop` (`agent_loop.py` 82%), truncation/error/stuck-breaker tests, 212-test suite (GREEN Windows CI `51000233071`)
+- `20299f1` — Cycle 27: Added MIT `LICENSE`, local `SHA256SUMS.txt` in `installer/build_installer.ps1`, tagged `v0.1.0` (Windows build & installer PASSED `51000615872`)
+- Cycles 28–31 — Fixed single-pass Windows path escape unquoting (`\\n`/`\\t`), `wait 1s` seconds parsing, unquoted multi-word `ask`/`done`, globally closest `place_callout_rect` (`layout.py` 100%), 64-bit `HMONITOR`/`OpenProcess` ctypes in `dpi.py` & `uia_tree.py`, bounded PTT buffer + float32 stereo downmix in `stt.py` (`stt.py` 81%), dynamic multi-line `highlight` & confirmation modal height in `overlay_app.py`, `OllamaClient` premature-EOF & loopback check, `setup_runtime.ps1` cleanup/port 11434 diagnostics, `hotkeys.py` Ctrl+letter/PTT guard, and `GH_REPO` fix for `publish-release` (`v0.1.0` GitHub Release) — **234 tests**
 
 ## Active Continuous Improvement Backlog
-1. **Cycle 27 — `v0.1.0` Release & Installer Final Polish:** Once Cycles 22–26 pass `windows-latest` CI, audit `installer/build_installer.ps1`, `installer/sightline.spec`, and `pyproject.toml`, then push tag `v0.1.0` so GitHub Actions automatically publishes the first official **`Sightline v0.1.0`** GitHub Release with `SightlineSetup.exe` + `SHA256SUMS.txt` attached!
-2. **Cycle 28+ — Continued Hardening:** Keep auditing prompt efficiency, overlay ergonomics, and Windows edge cases.
+1. **Verify `v0.1.0` GitHub Release Live:** Confirm `publish-release` attaches `SightlineSetup.exe` + `SHA256SUMS.txt` cleanly to `v0.1.0` on GitHub Releases and update `walkthrough.md`.
+2. **Cycle 32 — Full 64-bit Win32 ctypes Sweep & `simulator.py` / `cli.py` Audit:** Verify every remaining `ctypes.windll` call across the entire codebase has explicit 64-bit `argtypes`/`restype`, audit `sightline/cli.py` & `sightline/simulator.py`, and re-run live `bench/verify_live_ollama.py`.
+3. **Cycle 33+ — Continuous Fuzzing, Coverage Push & Polish.**

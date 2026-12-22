@@ -62,16 +62,20 @@ class ParseError:
     reason: str
 
 
+_UNESCAPE_MAP: dict[str, str] = {
+    '"': '"',
+    "'": "'",
+    "n": "\n",
+    "t": "\t",
+    "\\": "\\",
+}
+_UNESCAPE_RE = re.compile(r'\\(["\'nt\\])')
+
+
 def _unquote(token: str) -> str:
     if len(token) >= 2 and token[0] == token[-1] and token[0] in ('"', "'"):
         inner = token[1:-1]
-        return (
-            inner.replace('\\"', '"')
-            .replace("\\'", "'")
-            .replace("\\n", "\n")
-            .replace("\\t", "\t")
-            .replace("\\\\", "\\")
-        )
+        return _UNESCAPE_RE.sub(lambda m: _UNESCAPE_MAP[m.group(1)], inner)
     return token
 
 
@@ -213,13 +217,24 @@ def parse_line(
     if verb == "wait":
         if not tokens:
             return ActionCommand(verb=verb, args={"ms": 500}, raw_line=line)
-        ms = _parse_num(tokens[0].rstrip("ms"))
+        raw_wait = tokens[0].lower()
+        if raw_wait.endswith("ms"):
+            ms = _parse_num(raw_wait[:-2])
+        elif raw_wait.endswith("s"):
+            secs = _parse_num(raw_wait[:-1])
+            ms = secs * 1000.0 if secs is not None else None
+        else:
+            ms = _parse_num(raw_wait)
         if ms is None:
             return ParseError(raw_line=raw, reason="wait expects milliseconds")
         return ActionCommand(verb=verb, args={"ms": max(50, min(5000, round(ms)))}, raw_line=line)
 
     if verb in ("ask", "done"):
-        text = _unquote(tokens[0]) if tokens else ""
+        text = (
+            _unquote(tokens[0])
+            if len(tokens) == 1
+            else " ".join(_unquote(t) for t in tokens)
+        ) if tokens else ""
         if verb == "ask" and asks_for_secret(text):
             return ParseError(raw_line=raw, reason="Refused: cannot ask user for password or secret code")
         return ActionCommand(verb=verb, args={"text": text}, raw_line=line)
@@ -272,8 +287,10 @@ def parse_line(
             return ParseError(raw_line=raw, reason=f"{verb} requires #id or x y")
         if verb == "click":
             button = "left"
-            if rem and rem[0].lower() in ("left", "right", "middle"):
-                button = rem[0].lower()
+            if rem:
+                cand_btn = rem[0].lower().removeprefix("button=")
+                if cand_btn in ("left", "right", "middle"):
+                    button = cand_btn
             args["button"] = button
         return ActionCommand(verb=verb, args=args, raw_line=line)
 

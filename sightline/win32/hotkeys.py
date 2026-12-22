@@ -69,6 +69,9 @@ class GlobalHotkeyListener:
             return low
         char = getattr(key, "char", None)
         if isinstance(char, str) and char:
+            code = ord(char[0])
+            if 1 <= code <= 26:
+                return chr(code + 96)
             return char.lower()
         return ""
 
@@ -93,6 +96,7 @@ class GlobalHotkeyListener:
                 if (
                     self._palette_keys
                     and not self._palette_fired
+                    and not self._ptt_active
                     and self._palette_keys.issubset(self._pressed)
                 ):
                     self._palette_fired = True

@@ -7,14 +7,16 @@ from sightline.models import Rect
 
 def clamp_rect_to_bounds(rect: Rect, bounds: Rect, margin: int = 12) -> Rect:
     """Clamp a rectangle so it stays completely within `bounds` with `margin` padding."""
-    max_w = max(1, bounds.width - 2 * margin)
-    max_h = max(1, bounds.height - 2 * margin)
-    w = min(rect.width, max_w)
-    h = min(rect.height, max_h)
-    min_x = bounds.x + margin
-    min_y = bounds.y + margin
-    max_x = bounds.right - margin - w
-    max_y = bounds.bottom - margin - h
+    eff_mx = min(max(0, margin), max(0, (bounds.width - 1) // 2))
+    eff_my = min(max(0, margin), max(0, (bounds.height - 1) // 2))
+    max_w = max(1, bounds.width - 2 * eff_mx)
+    max_h = max(1, bounds.height - 2 * eff_my)
+    w = max(1, min(rect.width, max_w))
+    h = max(1, min(rect.height, max_h))
+    min_x = bounds.x + eff_mx
+    min_y = bounds.y + eff_my
+    max_x = bounds.right - eff_mx - w
+    max_y = bounds.bottom - eff_my - h
     x = max(min_x, min(max_x, rect.x))
     y = max(min_y, min(max_y, rect.y))
     return Rect(x=x, y=y, width=w, height=h)
@@ -43,8 +45,9 @@ def place_callout_rect(
 ) -> Rect:
     """Place a floating callout card near `(anchor_x, anchor_y)` without overlapping targets or other cards.
 
-    Tries 8 cardinal/diagonal placements around the target rect (or anchor point), then shifts
-    iteratively if dense Guide-mode annotations crowd an area.
+    Evaluates 8 cardinal/diagonal placements around the target rect (or anchor point) plus
+    stacked offsets in all four directions for dense Guide-mode panels, choosing the closest
+    zero-overlap placement (or minimal-overlap placement if the screen is completely packed).
     """
     ref = target_rect or Rect(anchor_x - 6, anchor_y - 6, 12, 12)
 
@@ -67,30 +70,33 @@ def place_callout_rect(
         Rect(ref.x - card_width - gap, ref.bottom + gap // 2, card_width, card_height),
     ]
 
-    # Add extra stacked offsets below/above/right for dense panels
+    # Add symmetric stacked offsets in all four directions for dense Guide-mode panels
     for mult in (1, 2, 3):
         shift = (card_height + 10) * mult
         candidates.append(Rect(ref.right + gap, ref.y + shift, card_width, card_height))
         candidates.append(Rect(ref.right + gap, ref.y - shift, card_width, card_height))
         candidates.append(Rect(ref.center_x - card_width // 2, ref.bottom + gap + shift, card_width, card_height))
+        candidates.append(
+            Rect(ref.center_x - card_width // 2, ref.y - card_height - gap - shift, card_width, card_height)
+        )
         candidates.append(Rect(ref.x - card_width - gap, ref.y + shift, card_width, card_height))
+        candidates.append(Rect(ref.x - card_width - gap, ref.y - shift, card_width, card_height))
 
     avoid_rects = list(occupied)
     if target_rect is not None:
         avoid_rects.append(target_rect.expanded(4))
 
     best_rect = clamp_rect_to_bounds(candidates[0], screen_bounds, margin=margin)
-    best_cost = float("inf")
+    best_key: tuple[int, int, int] = (1, 10**12, 10**12)
 
     for cand in candidates:
         clamped = clamp_rect_to_bounds(cand, screen_bounds, margin=margin)
         overlap = sum(_overlap_area(clamped, occ) for occ in avoid_rects)
         dist_penalty = abs(clamped.center_x - anchor_x) + abs(clamped.center_y - anchor_y)
-        cost = overlap * 1000.0 + dist_penalty
-        if overlap == 0 and cost < best_cost:
-            return clamped
-        if cost < best_cost:
-            best_cost = cost
+        # Strictly prefer zero-overlap placements, then minimize overlap area, then distance to anchor.
+        key = (1 if overlap > 0 else 0, overlap, dist_penalty)
+        if key < best_key:
+            best_key = key
             best_rect = clamped
 
     return best_rect

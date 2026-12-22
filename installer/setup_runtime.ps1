@@ -140,6 +140,7 @@ if ($ollamaExe) {
     if ($downloaded) {
         Write-Host "  Installing Ollama silently..."
         $proc = Start-Process -FilePath $ollamaInstaller -ArgumentList "/VERYSILENT", "/NORESTART" -Wait -PassThru
+        Remove-Item -Path $ollamaInstaller -Force -ErrorAction SilentlyContinue
         if ($proc.ExitCode -ne 0) {
             Write-Warn "Ollama installer returned exit code $($proc.ExitCode)."
         }
@@ -189,7 +190,14 @@ if ($ollamaExe) {
     if ($ready) {
         Write-Ok "Ollama service is running at http://127.0.0.1:11434"
     } else {
-        Write-Warn "Ollama service did not respond within 10s; continuing."
+        Write-Warn "Ollama service did not respond within 10s; checking TCP port 11434..."
+        try {
+            $listeners = Get-NetTCPConnection -LocalPort 11434 -State Listen -ErrorAction SilentlyContinue
+            if ($listeners) {
+                $pids = ($listeners | Select-Object -ExpandProperty OwningProcess -Unique) -join ", "
+                Write-Warn "Port 11434 is currently held by PID(s): $pids. Stop conflicting process or restart Ollama."
+            }
+        } catch {}
     }
 }
 

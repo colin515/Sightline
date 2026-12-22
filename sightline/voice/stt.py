@@ -47,6 +47,8 @@ def rms_dbfs(samples: np.ndarray) -> float:
 
 def resample_linear(samples: np.ndarray, src_rate: int, dst_rate: int = 16000) -> np.ndarray:
     """Resample mono float32 audio cleanly to 16 kHz for Parakeet/Whisper."""
+    if src_rate <= 0 or dst_rate <= 0:
+        raise ValueError(f"Sample rates must be positive (got src={src_rate}, dst={dst_rate})")
     if src_rate == dst_rate or samples.size == 0:
         return samples.astype(np.float32, copy=False)
     duration = samples.size / float(src_rate)
@@ -66,9 +68,10 @@ def read_wav_mono_float32(path: Path, target_rate: int = 16000) -> tuple[np.ndar
     if sampwidth != 2:
         raise ValueError(f"Unsupported WAV sample width: {sampwidth} bytes (expected 16-bit PCM)")
     arr = np.frombuffer(raw, dtype=np.int16)
-    if channels > 1:
-        arr = arr.reshape(-1, channels).mean(axis=1).astype(np.int16)
     f32 = arr.astype(np.float32) / 32768.0
+    if channels > 1:
+        usable = (f32.size // channels) * channels
+        f32 = f32[:usable].reshape(-1, channels).mean(axis=1).astype(np.float32)
     if rate != target_rate:
         f32 = resample_linear(f32, rate, target_rate)
     return (f32, target_rate)
@@ -228,7 +231,14 @@ class LocalSTTEngine:
     ) -> TranscriptionResult:
         """Trim silence with VAD and transcribe mono float32 audio strictly on CPU."""
         t0 = time.perf_counter()
-        audio = resample_linear(samples, sample_rate, self.config.sample_rate)
+        arr = np.asarray(samples)
+        if arr.ndim > 1:
+            arr = arr.mean(axis=-1)
+        if arr.dtype == np.int16:
+            arr = arr.astype(np.float32) / 32768.0
+        else:
+            arr = arr.astype(np.float32, copy=False)
+        audio = resample_linear(arr, sample_rate, self.config.sample_rate)
         if not self.vad.has_speech(audio):
             return TranscriptionResult(
                 text="",
@@ -304,10 +314,13 @@ class PushToTalkRecorder:
         self,
         config: VoiceConfig,
         on_start: Callable[[], None] | None = None,
+        max_record_seconds: float = 45.0,
     ) -> None:
         self.config = config
         self._on_start = on_start
+        self._max_samples = max(1600, int(config.sample_rate * max(1.0, max_record_seconds)))
         self._chunks: list[np.ndarray] = []
+        self._buffered_samples = 0
         self._stream: Any = None
         self._recording = False
         self._lock = threading.Lock()
@@ -321,11 +334,21 @@ class PushToTalkRecorder:
             if self._recording:
                 return True
             self._chunks = []
+            self._buffered_samples = 0
             try:
                 import sounddevice as sd  # type: ignore[import-untyped]
 
                 def _cb(indata: np.ndarray, _frames: int, _time_info: Any, _status: Any) -> None:
-                    self._chunks.append(indata[:, 0].copy())
+                    if not self._recording:
+                        return
+                    mono = indata[:, 0].copy() if indata.ndim > 1 else indata.copy()
+                    remaining = self._max_samples - self._buffered_samples
+                    if remaining <= 0:
+                        return
+                    if mono.size > remaining:
+                        mono = mono[:remaining]
+                    self._chunks.append(mono)
+                    self._buffered_samples += int(mono.size)
 
                 self._stream = sd.InputStream(
                     samplerate=self.config.sample_rate,
@@ -353,6 +376,7 @@ class PushToTalkRecorder:
             self._stream = None
             chunks = list(self._chunks)
             self._chunks = []
+            self._buffered_samples = 0
         if stream is not None:
             try:
                 stream.stop()

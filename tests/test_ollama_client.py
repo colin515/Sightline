@@ -15,8 +15,9 @@ from sightline.config import OllamaConfig
 class _MockOllamaServer:
     """Minimal loopback HTTP/1.1 server speaking Ollama's native /api/chat, /api/tags, /api/ps."""
 
-    def __init__(self, fail_first_chat_xml: bool = False) -> None:
+    def __init__(self, fail_first_chat_xml: bool = False, drop_before_done: bool = False) -> None:
         self.fail_first_chat_xml = fail_first_chat_xml
+        self.drop_before_done = drop_before_done
         self.received_payloads: list[dict[str, Any]] = []
         self._chat_attempts = 0
         self._server: asyncio.AbstractServer | None = None
@@ -80,16 +81,19 @@ class _MockOllamaServer:
                         b'{"error":"xml syntax error: tool call parsing failed"}',
                     )
                     return
-                chunks = [
+                chunks: list[dict[str, Any]] = [
                     {"message": {"role": "assistant", "content": "click #1\n"}, "done": False},
-                    {
-                        "message": {"role": "assistant", "content": 'done "Clicked"'},
-                        "done": True,
-                        "eval_count": 12,
-                        "prompt_eval_count": 150,
-                        "done_reason": "stop",
-                    },
                 ]
+                if not self.drop_before_done:
+                    chunks.append(
+                        {
+                            "message": {"role": "assistant", "content": 'done "Clicked"'},
+                            "done": True,
+                            "eval_count": 12,
+                            "prompt_eval_count": 150,
+                            "done_reason": "stop",
+                        }
+                    )
                 ndjson = "\n".join(json.dumps(c) for c in chunks) + "\n"
                 self._write_response(writer, 200, "application/x-ndjson", ndjson.encode("utf-8"))
             else:
@@ -106,7 +110,7 @@ class _MockOllamaServer:
             f"HTTP/1.1 {status} OK\r\n"
             f"Content-Type: {ctype}\r\n"
             f"Content-Length: {len(body)}\r\n"
-            f"Connection: close\r\n\r\n"
+            "Connection: close\r\n\r\n"
         ).encode("ascii")
         writer.write(head + body)
 
@@ -148,3 +152,25 @@ async def test_ollama_client_streaming_think_toggle_warmup_health_and_xml_retry(
     finally:
         await client.aclose()
         await srv.stop()
+
+
+@pytest.mark.asyncio
+async def test_ollama_premature_eof_marks_truncated_and_rejects_non_loopback_restart() -> None:
+    srv = _MockOllamaServer(drop_before_done=True)
+    base_url = await srv.start()
+    client = OllamaClient(OllamaConfig(base_url=base_url, model="qwen3.5:9b"))
+    try:
+        chunks = [d async for d in client.stream_chat("sys", "click #1")]
+        assert "".join(chunks) == "click #1\n"
+        assert client.last_stats.truncated is True
+    finally:
+        await client.aclose()
+        await srv.stop()
+
+    remote_lookalike = OllamaClient(
+        OllamaConfig(base_url="http://localhost.evil.example:11434", model="qwen3.5:9b")
+    )
+    try:
+        assert await remote_lookalike.try_restart_ollama(wait_s=0.1) is False
+    finally:
+        await remote_lookalike.aclose()

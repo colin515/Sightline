@@ -8,7 +8,7 @@ from ctypes import wintypes
 
 from sightline.models import MonitorInfo, Rect
 
-_DPI_INITIALIZED = False
+_DPI_MODE: str | None = None
 
 
 def ensure_dpi_aware() -> str:
@@ -16,12 +16,12 @@ def ensure_dpi_aware() -> str:
 
     Returns a short string describing the active DPI mode.
     """
-    global _DPI_INITIALIZED
+    global _DPI_MODE
     if sys.platform != "win32":
-        _DPI_INITIALIZED = True
-        return "non_windows"
-    if _DPI_INITIALIZED:
-        return "per_monitor_v2"
+        _DPI_MODE = "non_windows"
+        return _DPI_MODE
+    if _DPI_MODE is not None:
+        return _DPI_MODE
 
     user32 = ctypes.windll.user32
     try:
@@ -32,8 +32,8 @@ def ensure_dpi_aware() -> str:
         eq_ctx.restype = wintypes.BOOL
         cur = get_ctx()
         if eq_ctx(cur, ctypes.c_void_p(-4)):
-            _DPI_INITIALIZED = True
-            return "per_monitor_v2"
+            _DPI_MODE = "per_monitor_v2"
+            return _DPI_MODE
     except (AttributeError, OSError):
         pass
 
@@ -43,8 +43,8 @@ def ensure_dpi_aware() -> str:
         fn.restype = wintypes.BOOL
         # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = (DPI_AWARENESS_CONTEXT)-4
         if fn(ctypes.c_void_p(-4)):
-            _DPI_INITIALIZED = True
-            return "per_monitor_v2"
+            _DPI_MODE = "per_monitor_v2"
+            return _DPI_MODE
     except (AttributeError, OSError):
         pass
 
@@ -56,18 +56,18 @@ def ensure_dpi_aware() -> str:
         # PROCESS_PER_MONITOR_DPI_AWARE = 2; E_ACCESSDENIED (0x80070005) means already set.
         hr = fn2(2)
         if hr in (0, -2147024891):
-            _DPI_INITIALIZED = True
-            return "per_monitor_v1"
+            _DPI_MODE = "per_monitor_v1"
+            return _DPI_MODE
     except (AttributeError, OSError):
         pass
 
     try:
         user32.SetProcessDPIAware()
-        _DPI_INITIALIZED = True
-        return "system_aware"
+        _DPI_MODE = "system_aware"
+        return _DPI_MODE
     except (AttributeError, OSError):
-        _DPI_INITIALIZED = True
-        return "unaware"
+        _DPI_MODE = "unaware"
+        return _DPI_MODE
 
 
 def get_virtual_screen_rect(monitors: list[MonitorInfo] | None = None) -> Rect:
@@ -142,6 +142,20 @@ def list_monitors() -> list[MonitorInfo]:
         wintypes.LPARAM,
     )
 
+    get_monitor_info = user32.GetMonitorInfoW
+    get_monitor_info.argtypes = [wintypes.HMONITOR, ctypes.c_void_p]
+    get_monitor_info.restype = wintypes.BOOL
+
+    get_dpi_for_monitor = getattr(shcore, "GetDpiForMonitor", None) if shcore is not None else None
+    if get_dpi_for_monitor is not None:
+        get_dpi_for_monitor.argtypes = [
+            wintypes.HMONITOR,
+            ctypes.c_int,
+            ctypes.POINTER(ctypes.c_uint),
+            ctypes.POINTER(ctypes.c_uint),
+        ]
+        get_dpi_for_monitor.restype = ctypes.c_long
+
     def _callback(
         hmonitor: int,
         _hdc: int,
@@ -150,14 +164,14 @@ def list_monitors() -> list[MonitorInfo]:
     ) -> bool:
         info = MONITORINFOEXW()
         info.cbSize = ctypes.sizeof(MONITORINFOEXW)
-        if not user32.GetMonitorInfoW(hmonitor, ctypes.byref(info)):
+        if not get_monitor_info(hmonitor, ctypes.byref(info)):
             return True
         dpi_x = ctypes.c_uint(96)
         dpi_y = ctypes.c_uint(96)
-        if shcore is not None:
+        if get_dpi_for_monitor is not None:
             try:
                 # MDT_EFFECTIVE_DPI = 0
-                shcore.GetDpiForMonitor(hmonitor, 0, ctypes.byref(dpi_x), ctypes.byref(dpi_y))
+                get_dpi_for_monitor(hmonitor, 0, ctypes.byref(dpi_x), ctypes.byref(dpi_y))
             except (AttributeError, OSError):
                 pass
         rc = info.rcMonitor
@@ -180,7 +194,10 @@ def list_monitors() -> list[MonitorInfo]:
         return True
 
     cb = MONITORENUMPROC(_callback)
-    user32.EnumDisplayMonitors(None, None, cb, 0)
+    enum_monitors = user32.EnumDisplayMonitors
+    enum_monitors.argtypes = [wintypes.HDC, ctypes.c_void_p, MONITORENUMPROC, wintypes.LPARAM]
+    enum_monitors.restype = wintypes.BOOL
+    enum_monitors(None, None, cb, 0)
 
     if not monitors:
         vrect = get_virtual_screen_rect()

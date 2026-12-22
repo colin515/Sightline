@@ -327,8 +327,12 @@ class SightlineOverlayWindow(QWidget):
         for item in self._items.values():
             if item.kind == "callout" and item.text:
                 text_w = min(320, max(120, fm.horizontalAdvance(item.text) + 28))
-                lines = max(1, math.ceil(fm.horizontalAdvance(item.text) / max(1, text_w - 24)))
-                card_h = max(36, lines * (fm.height() + 4) + 18)
+                wrapped = fm.boundingRect(
+                    QRect(0, 0, max(40, text_w - 24), 600),
+                    Qt.TextFlag.TextWordWrap,
+                    item.text,
+                )
+                card_h = max(36, wrapped.height() + 18)
                 ax = self._to_local_x(item.x1)
                 ay = self._to_local_y(item.y1)
                 t_rect = self._to_local_rect(item.target_rect) if item.target_rect else None
@@ -346,7 +350,12 @@ class SightlineOverlayWindow(QWidget):
             elif item.kind == "highlight" and item.rect and item.text:
                 local_r = self._to_local_rect(item.rect)
                 text_w = min(340, max(140, fm.horizontalAdvance(item.text) + 28))
-                card_h = 40
+                wrapped = fm.boundingRect(
+                    QRect(0, 0, max(40, text_w - 24), 600),
+                    Qt.TextFlag.TextWordWrap,
+                    item.text,
+                )
+                card_h = max(40, wrapped.height() + 18)
                 placed = place_callout_rect(
                     anchor_x=local_r.center_x,
                     anchor_y=local_r.y,
@@ -648,8 +657,17 @@ class SightlineOverlayWindow(QWidget):
         # Subtle modal backdrop dim
         painter.fillRect(QRect(0, 0, bounds.width, bounds.height), QColor(8, 12, 22, 110))
 
-        card_w = min(460, bounds.width - 40)
-        card_h = 190
+        card_w = min(480, max(280, bounds.width - 40))
+        body_font = QFont("Segoe UI", 10)
+        body_fm = QFontMetrics(body_font)
+        body_text = f"{modal.reason}\nAction: {modal.action_summary}"
+        body_bounds = body_fm.boundingRect(
+            QRect(0, 0, max(120, card_w - 40), 420),
+            Qt.TextFlag.TextWordWrap,
+            body_text,
+        )
+        body_h = max(68, min(260, body_bounds.height() + 10))
+        card_h = min(max(190, body_h + 122), max(190, bounds.height - 60))
         cx = bounds.width // 2 - card_w // 2
         cy = bounds.height // 2 - card_h // 2
         modal.card_rect = Rect(cx, cy, card_w, card_h)
@@ -667,13 +685,12 @@ class SightlineOverlayWindow(QWidget):
             f"⚠ {modal.title}",
         )
 
-        body_font = QFont("Segoe UI", 10)
         painter.setFont(body_font)
         painter.setPen(QColor("#E2E8F0"))
         painter.drawText(
-            QRect(cx + 20, cy + 48, card_w - 40, 68),
+            QRect(cx + 20, cy + 48, card_w - 40, body_h),
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap,
-            f"{modal.reason}\nAction: {modal.action_summary}",
+            body_text,
         )
 
         btn_w = 130

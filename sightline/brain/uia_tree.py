@@ -259,19 +259,34 @@ class WindowsUIAProvider:
 
         PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
         kernel32 = ctypes.windll.kernel32
-        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        open_proc = kernel32.OpenProcess
+        open_proc.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        open_proc.restype = wintypes.HANDLE
+        query_name = kernel32.QueryFullProcessImageNameW
+        query_name.argtypes = [
+            wintypes.HANDLE,
+            wintypes.DWORD,
+            wintypes.LPWSTR,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        query_name.restype = wintypes.BOOL
+        close_handle = kernel32.CloseHandle
+        close_handle.argtypes = [wintypes.HANDLE]
+        close_handle.restype = wintypes.BOOL
+
+        handle = open_proc(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
         if not handle:
             return ""
         try:
             buf = ctypes.create_unicode_buffer(512)
             size = wintypes.DWORD(512)
-            if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+            if query_name(handle, 0, buf, ctypes.byref(size)):
                 full = buf.value
                 return full.rsplit("\\", 1)[-1]
         except Exception:
             pass
         finally:
-            kernel32.CloseHandle(handle)
+            close_handle(handle)
         return ""
 
     def snapshot(self, max_elements: int = 100) -> UISnapshot:

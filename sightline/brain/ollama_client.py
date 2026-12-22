@@ -100,7 +100,10 @@ class OllamaClient:
         """Attempt to restart local `ollama serve` with 8 GB VRAM env vars if Ollama crashed mid-session."""
         if not self.auto_restart:
             return False
-        if not any(h in self.config.base_url for h in ("127.0.0.1", "localhost", "::1")):
+        from urllib.parse import urlparse
+
+        host = (urlparse(self.config.base_url).hostname or "").lower()
+        if host not in {"127.0.0.1", "localhost", "::1"}:
             return False
         if self._restart_lock is None:
             self._restart_lock = asyncio.Lock()
@@ -120,9 +123,12 @@ class OllamaClient:
                 return False
 
             env = os.environ.copy()
-            env.setdefault("OLLAMA_KV_CACHE_TYPE", self.config.expected_kv_cache_type)
-            env.setdefault("OLLAMA_NUM_PARALLEL", str(self.config.expected_num_parallel))
-            env.setdefault("OLLAMA_MAX_LOADED_MODELS", str(self.config.expected_max_loaded_models))
+            if not env.get("OLLAMA_KV_CACHE_TYPE"):
+                env["OLLAMA_KV_CACHE_TYPE"] = self.config.expected_kv_cache_type
+            if not env.get("OLLAMA_NUM_PARALLEL"):
+                env["OLLAMA_NUM_PARALLEL"] = str(self.config.expected_num_parallel)
+            if not env.get("OLLAMA_MAX_LOADED_MODELS"):
+                env["OLLAMA_MAX_LOADED_MODELS"] = str(self.config.expected_max_loaded_models)
 
             try:
                 creation_flags = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
@@ -257,7 +263,9 @@ class OllamaClient:
                             stats.truncated = chunk.get("done_reason") == "length"
                             return
                     else:
+                        # Stream ended without an explicit `done: true` frame — treat trailing buffer as truncated.
                         stats.total_ms = (time.perf_counter() - t0) * 1000.0
+                        stats.truncated = True
                         return
             except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
                 if attempt == 0 and not yielded_any and await self.try_restart_ollama():
@@ -302,7 +310,7 @@ class OllamaClient:
             info["installed_models"] = models
             target = self.config.model.lower()
             info["model_installed"] = any(
-                m.lower() == target or m.lower().startswith(target + ":") or (target.split(":")[0] == m.lower().split(":")[0] and target == m.lower())
+                m.lower() == target or m.lower().startswith(target + ":")
                 for m in models
             )
             if not info["model_installed"] and ":" not in target:
