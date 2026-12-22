@@ -111,3 +111,30 @@ def test_instant_router_latency_under_2ms() -> None:
             router.match(s, foreground_process="chrome.exe")
     avg_ms = ((time.perf_counter() - t0) * 1000.0) / (200 * len(samples))
     assert avg_ms < 2.0, f"InstantRouter average latency too high: {avg_ms:.3f} ms"
+
+
+def test_instant_router_scroll_magnitudes_empty_and_non_browser_tab() -> None:
+    from sightline.brain.instant import is_browser_process, normalize_utterance
+
+    router = InstantRouter()
+    assert is_browser_process("") is False
+    assert is_browser_process(None) is False
+    assert normalize_utterance("") == ""
+    assert router.match("   ") is None
+    assert router.match("please") is None
+
+    for phrase, expected_amt in [
+        ("scroll down slightly", 2),
+        ("scroll up a lot", 10),
+        ("scroll down half page", 6),
+        ("scroll down page", 12),
+        ("scroll down more", 5),
+        ("nach unten stark", 10),
+    ]:
+        cmds = router.match(phrase)
+        assert cmds is not None and cmds[0].args["amount"] == expected_amt
+
+    # Tab number shortcuts must not fire in non-browser foreground apps
+    assert router.match("tab 3", foreground_process="notepad.exe") is None
+    cmds_tab = router.match("tab 3", foreground_process="chrome.exe")
+    assert cmds_tab is not None and cmds_tab[0].args["keys"] == ["ctrl", "3"]

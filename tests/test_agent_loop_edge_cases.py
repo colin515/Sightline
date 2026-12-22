@@ -212,3 +212,53 @@ async def test_coordinate_click_prioritizes_foreground_layer_over_smaller_conten
     assert not any(ev.startswith("click(") for ev in desk.events_log)
 
 
+@pytest.mark.asyncio
+async def test_agent_loop_kill_switch_before_turn_and_eof_flush_mutating_click() -> None:
+    from sightline.brain.safety import KillSwitch
+
+    # 1. Already-triggered kill switch exits cleanly before calling LLM
+    desk = SimulatedDesktop(
+        widgets=[SimWidget(1, "button", "Apply", Rect(300, 300, 120, 40))]
+    )
+    ks = KillSwitch()
+    ks.trigger("User aborted while queued")
+    llm_never = ScriptedLLMClient(['click #1\ndone "should not run"\n'])
+    agent_ks = AgentLoop(
+        SightlineConfig(telemetry_enabled=False),
+        llm_never,
+        desk,
+        desk,
+        desk,
+        NullOverlayBridge(),
+        kill_switch=ks,
+    )
+    res_ks = await agent_ks.run("Click Apply", mode=OperationMode.DRIVE)
+    assert res_ks.status == "stopped"
+    assert res_ks.turns == 0
+    assert llm_never.calls == []
+
+    # 2. Mutating action flushed at EOF (no trailing newline) still runs DiffVerifier cleanly
+    clicked = {"ok": False}
+
+    def _on_apply(d: SimulatedDesktop) -> None:
+        clicked["ok"] = True
+        d.page_name = "applied"
+
+    desk2 = SimulatedDesktop(
+        widgets=[SimWidget(1, "button", "Apply", Rect(300, 300, 120, 40), on_click=_on_apply)]
+    )
+    llm_eof = ScriptedLLMClient(["click #1", 'done "Applied"'])
+    agent_eof = AgentLoop(
+        SightlineConfig(telemetry_enabled=False),
+        llm_eof,
+        desk2,
+        desk2,
+        desk2,
+        NullOverlayBridge(),
+    )
+    res_eof = await agent_eof.run("Apply settings", mode=OperationMode.DRIVE)
+    assert res_eof.status == "done"
+    assert clicked["ok"] is True
+    assert "click #1" in res_eof.actions_run
+
+

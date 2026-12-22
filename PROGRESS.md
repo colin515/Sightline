@@ -168,3 +168,9 @@ Run 51019802247 passed compilation and offline install/uninstall. Online setup f
 - Guarded `ctrl.GetRuntimeId() or ()` in `WindowsUIAProvider.reverify_element()` so transient COM `None` returns cleanly fail revalidation without raising `TypeError`.
 - Listed `sightline.ui.theme` explicitly in `installer/sightline.spec` `hiddenimports` and HTML-escaped `config.ollama.model` / `config.voice.ptt_hotkey` in `OnboardingDoctorDialog`.
 - Verified **350 tests** (`349 passed, 1 skipped` Linux / 350 native Windows), 0 ruff, 0 mypy (Linux + `--platform win32`), **70/70 (`100.0%`)** benchmarks.
+
+## Cycle 53 — 100% Core Security & Routing Coverage
+- Added exhaustive branch coverage for `SafetyGate` (`kill_switch`, `max_typed_chars`, `terminal_submit`, `terminal_enter`, `split_*` Enter deny, `messaging_send`, `messaging_enter`, `send_hotkey` Ctrl+Enter) reaching **100% line coverage on `sightline/brain/safety.py` (155/155)**.
+- Added `InstantRouter` edge-case tests (empty/filler-only utterances, all EN & DE scroll magnitudes, non-browser `tab N` guard) reaching **100% line coverage on `sightline/brain/instant.py` (120/120)**.
+- Added `AgentLoop` tests for pre-turn `KillSwitch` abort (zero LLM calls) and EOF-flushed mutating action verification.
+- **Four core Sightline modules now at 100% coverage:** `safety.py` (100%), `instant.py` (100%), `diff_verifier.py` (100%), and `layout.py` (100%) — **353 tests** total!

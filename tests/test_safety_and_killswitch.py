@@ -160,3 +160,78 @@ def test_safety_denies_extended_windows_lolbins(payload: str) -> None:
 def test_safety_allows_benign_icacls_read_and_mshta_mention() -> None:
     assert check_shell_text_deny(r"icacls C:\Users\colin\notes.txt") == (False, "")
     assert check_shell_text_deny("explain what mshta does in windows") == (False, "")
+    assert check_shell_text_deny("   ") == (False, "")
+
+
+def test_safety_gate_covers_kill_switch_length_terminal_and_messaging_branches() -> None:
+    ks = KillSwitch()
+    gate = SafetyGate(kill_switch=ks)
+
+    # 1. Active kill switch denies immediately
+    ks.trigger("Emergency stop")
+    v_kill = gate.evaluate(ActionCommand("click", {"element_id": 1}), mode=OperationMode.DRIVE)
+    assert v_kill.denied is True and v_kill.matched_rule == "kill_switch"
+    ks.reset()
+
+    # 2. Typed text exceeding max_typed_chars is denied
+    too_long = "a" * (gate.config.max_typed_chars + 1)
+    v_len = gate.evaluate(
+        ActionCommand("type", {"text": too_long, "submit": False}), mode=OperationMode.DRIVE
+    )
+    assert v_len.denied is True and v_len.matched_rule == "max_typed_chars"
+
+    # 3. Terminal submit requires confirmation
+    term_snap = UISnapshot(
+        elements=(), foreground_window="Windows PowerShell", foreground_process="pwsh.exe"
+    )
+    v_term_sub = gate.evaluate(
+        ActionCommand("type", {"text": "dir", "submit": True}),
+        mode=OperationMode.DRIVE,
+        snapshot=term_snap,
+    )
+    assert v_term_sub.requires_confirmation is True and v_term_sub.matched_rule == "terminal_submit"
+
+    # 4. Terminal buffered text + Enter hotkey requires confirmation
+    gate.evaluate(
+        ActionCommand("type", {"text": "echo hi", "submit": False}),
+        mode=OperationMode.DRIVE,
+        snapshot=term_snap,
+    )
+    v_term_ent = gate.evaluate(
+        ActionCommand("hotkey", {"keys": ["enter"]}),
+        mode=OperationMode.DRIVE,
+        snapshot=term_snap,
+    )
+    assert v_term_ent.requires_confirmation is True and v_term_ent.matched_rule == "terminal_enter"
+
+    # 5. Split-typed dangerous command caught when pressing Enter (if somehow buffered)
+    gate.typed_buffer.append("rm -rf /tmp/x")
+    v_split_ent = gate.evaluate(
+        ActionCommand("hotkey", {"keys": ["enter"]}),
+        mode=OperationMode.DRIVE,
+        snapshot=term_snap,
+    )
+    assert v_split_ent.denied is True and v_split_ent.matched_rule.startswith("split_")
+
+    # 6. Messaging app: submit=True, Enter hotkey, and Ctrl+Enter all require confirmation
+    msg_snap = UISnapshot(elements=(), foreground_window="Slack - General", foreground_process="slack.exe")
+    v_msg_sub = gate.evaluate(
+        ActionCommand("type", {"text": "hello team", "submit": True}),
+        mode=OperationMode.DRIVE,
+        snapshot=msg_snap,
+    )
+    assert v_msg_sub.requires_confirmation is True and v_msg_sub.matched_rule == "messaging_send"
+
+    v_msg_ent = gate.evaluate(
+        ActionCommand("hotkey", {"keys": ["enter"]}),
+        mode=OperationMode.DRIVE,
+        snapshot=msg_snap,
+    )
+    assert v_msg_ent.requires_confirmation is True and v_msg_ent.matched_rule == "messaging_enter"
+
+    v_msg_ctrl_ent = gate.evaluate(
+        ActionCommand("hotkey", {"keys": ["ctrl", "enter"]}),
+        mode=OperationMode.DRIVE,
+        snapshot=msg_snap,
+    )
+    assert v_msg_ctrl_ent.requires_confirmation is True and v_msg_ctrl_ent.matched_rule == "send_hotkey"
