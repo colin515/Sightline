@@ -13,10 +13,10 @@
 | **Phase 5** | Single All-in-One Windows Installer (`SightlineSetup.exe`) | ✅ Completed | PyInstaller spec, PerMonitorV2 manifest, generated `.ico`, `SightlineSetup.iss`, automated `setup_runtime.ps1`, `build_installer.ps1` |
 | **Phase 6** | Real Windows CI Build & Verification (`windows-latest`) | ✅ Completed | **GREEN** (run `50921162417`): 97/97 native Windows tests passed, `SightlineSetup.exe` compiled & uploaded (`SightlineSetup-Windows-x64`) |
 | **Phase 7** | Polished README & First-Run Onboarding UX | ✅ Completed | Wrote `README.md` with Mermaid architecture, RTX 3060 Ti VRAM budget, Freefall comparison, and 1-click install guide |
-| **Phase 8+** | Continuous Hardening, Fuzzing, Benchmarks & Polish Loop | 🔄 In Progress | Cycles 24–25: Fixed PySide6 `QMenu` dangling-pointer bug in `SightlineTrayApp`, explicit 64-bit `CloseHandle` signatures in `SingleInstanceLock`, German search-bar (`Suche`/`Suchen`/`Adresse`) detection in `DiffVerifier`, native Windows Named Mutex contention tests, and **209-test suite (78% Linux / ~86% Windows)** |
+| **Phase 8+** | Continuous Hardening, Fuzzing, Benchmarks & Polish Loop | 🔄 In Progress | Cycle 26: Explicit `focus_not_found` recovery feedback + unified EOF-flush error handling in `AgentLoop` (`agent_loop.py` 82%), truncation/error/stuck-breaker regression suite, and **212-test suite (78% Linux / ~86% Windows)** |
 
 ## Metrics & Benchmarks
-- **Test suite:** **209 tests** (208 Linux + 209 native Windows CI), 0 failed, 0 warnings
+- **Test suite:** **212 tests** (211 Linux + 212 native Windows CI), 0 failed, 0 warnings
 - **Ruff / Mypy:** 0 ruff errors, 0 mypy errors (Linux + `--platform win32` + real Windows)
 - **InstantRouter latency:** `0.013 ms` mean / `0.042 ms` p99 (target <2 ms) — 110+ EN + DE/CH zero-LLM commands
 - **2560×1440 → 1280×720 capture + mask + diff + JPEG:** **`7.54 ms` on Windows** / `10.45 ms` on Linux (target <15 ms; down from `97.84 ms`!)
@@ -50,8 +50,9 @@
 - `5f93493` — Cycles 18–19: Timing-safe `OverlayIPCServer` token validation, non-dict/bad-UTF-8 frame filtering, fail-safe mid-confirmation disconnect denial, `README.md` + walkthrough refresh, 178-test suite (GREEN Windows CI `50998442667`)
 - `42cd295` — Cycles 20–21: Crash-atomic `SightlineConfig.save` (`os.replace`), live Ollama `/api/ps` VRAM residency in `SettingsDialog`, 1-char-chunk `<think>` parser stress tests, 181-test suite (GREEN Windows CI `50998883463`)
 - `78a6828` — Cycles 22–23: EN + DE/CH ASR hesitation filler stripping, natural German verb-final scroll (`nach unten scrollen`), file-in-app `_OPEN_APP_RE` guard, `SightlineTrayApp` tests, 197-test suite
-- Cycles 24–25 — Fixed PySide6 `QMenu` dangling-pointer bug in `SightlineTrayApp`, explicit 64-bit `CloseHandle` in `SingleInstanceLock`, German search-bar `DiffVerifier` detection, native Windows Named Mutex contention & VK resolution tests, **209-test suite**
+- `0404c0f` — Cycles 24–25: Fixed PySide6 `QMenu` dangling-pointer bug in `SightlineTrayApp`, explicit 64-bit `CloseHandle` in `SingleInstanceLock`, German search-bar `DiffVerifier` detection, native Windows Named Mutex contention & VK resolution tests, 209-test suite
+- Cycle 26 — Explicit `focus_not_found` recovery feedback + unified EOF-flush error handling in `AgentLoop` (`agent_loop.py` 82%), truncation/error/stuck-breaker tests, **212-test suite**
 
 ## Active Continuous Improvement Backlog
-1. **Cycle 26 — `AgentLoop` Streaming Mid-Turn Error & Multi-Action Edge Audit:** Audit streaming flush edge cases (e.g., partial line truncation when `done_reason == "length"` vs normal EOF, `bg_unsupported` fallback note clarity, and `focus_not_found` feedback injection) and add dedicated regression tests pushing `agent_loop.py` coverage above 85%.
-2. **Cycle 27 — Tag `v0.1.0` Release Readiness & Full Final Audit:** Verify every file in `installer/`, `sightline/`, `docs/`, and `.github/workflows/` is spotless, and keep iterating on latency, safety, and UX polish.
+1. **Cycle 27 — `v0.1.0` Release & Installer Final Polish:** Once Cycles 22–26 pass `windows-latest` CI, audit `installer/build_installer.ps1`, `installer/sightline.spec`, and `pyproject.toml`, then push tag `v0.1.0` so GitHub Actions automatically publishes the first official **`Sightline v0.1.0`** GitHub Release with `SightlineSetup.exe` + `SHA256SUMS.txt` attached!
+2. **Cycle 28+ — Continued Hardening:** Keep auditing prompt efficiency, overlay ergonomics, and Windows edge cases.

@@ -1,0 +1,117 @@
+"""Edge-case regression tests for AgentLoop (focus_not_found, bg_unsupported, EOF flush, truncation, errors, instant stop, stuck loop)."""
+
+from __future__ import annotations
+
+import types
+from collections.abc import AsyncIterator
+
+import pytest
+
+from sightline.brain.agent_loop import AgentLoop, NullOverlayBridge
+from sightline.config import SightlineConfig
+from sightline.models import OperationMode, OverlayState, Rect
+from sightline.simulator import ScriptedLLMClient, SimulatedDesktop, SimWidget
+
+
+@pytest.mark.asyncio
+async def test_agent_loop_focus_not_found_and_bg_unsupported_escalate_thinking() -> None:
+    desk = SimulatedDesktop(
+        widgets=[
+            SimWidget(1, "button", "CanvasBtn", Rect(200, 200, 120, 40), supports_invoke=False),
+        ]
+    )
+    desk.focus_window = lambda _q: False  # type: ignore[method-assign]
+
+    # 1. focus_not_found feeds explicit recovery hint and turns on thinking
+    llm1 = ScriptedLLMClient(
+        [
+            'focus "MissingApp"\n',
+            'done "Could not find MissingApp"\n',
+        ]
+    )
+    agent1 = AgentLoop(SightlineConfig(telemetry_enabled=False), llm1, desk, desk, desk, NullOverlayBridge())
+    res1 = await agent1.run("Switch to MissingApp and open logs", mode=OperationMode.DRIVE)
+    assert res1.status == "done"
+    assert llm1.calls[1]["enable_thinking"] is True
+    assert "was not found" in llm1.calls[1]["user_prompt"]
+
+    # 2. Background mode on widget without InvokePattern feeds bg_unsupported recovery hint
+    llm2 = ScriptedLLMClient(
+        [
+            "click #1\n",
+            'done "Widget needs Drive mode"\n',
+        ]
+    )
+    agent2 = AgentLoop(SightlineConfig(telemetry_enabled=False), llm2, desk, desk, desk, NullOverlayBridge())
+    res2 = await agent2.run("Press CanvasBtn in background", mode=OperationMode.BACKGROUND)
+    assert res2.status == "done"
+    assert llm2.calls[1]["enable_thinking"] is True
+    assert "does not support Background UIA" in llm2.calls[1]["user_prompt"]
+
+
+@pytest.mark.asyncio
+async def test_agent_loop_eof_flush_without_newline_and_truncation_guard() -> None:
+    desk = SimulatedDesktop(
+        widgets=[SimWidget(1, "button", "Refresh", Rect(100, 100, 100, 40))]
+    )
+
+    # 1. Clean EOF without trailing newline still executes flushed `done`
+    llm_eof = ScriptedLLMClient(['done "Flushed cleanly"'])
+    agent_eof = AgentLoop(SightlineConfig(telemetry_enabled=False), llm_eof, desk, desk, desk, NullOverlayBridge())
+    res_eof = await agent_eof.run("Verify EOF flush", mode=OperationMode.GUIDE)
+    assert res_eof.status == "done"
+    assert res_eof.summary == "Flushed cleanly"
+
+    # 2. Truncated EOF (done_reason == "length") discards incomplete trailing command safely
+    llm_trunc = ScriptedLLMClient(["click #1", 'done "Recovered after truncation"\n'])
+    llm_trunc.last_stats = types.SimpleNamespace(truncated=True)  # type: ignore[attr-defined]
+    agent_trunc = AgentLoop(SightlineConfig(telemetry_enabled=False), llm_trunc, desk, desk, desk, NullOverlayBridge())
+    res_trunc = await agent_trunc.run("Press Refresh safely", mode=OperationMode.DRIVE)
+    assert res_trunc.status == "done"
+    assert len(desk.events_log) == 0
+
+
+@pytest.mark.asyncio
+async def test_agent_loop_instant_stop_llm_error_and_stuck_breaker() -> None:
+    desk = SimulatedDesktop()
+    overlay = NullOverlayBridge()
+
+    # 1. Instant stop command stops immediately without calling LLM
+    llm_unused = ScriptedLLMClient([])
+    agent_stop = AgentLoop(SightlineConfig(telemetry_enabled=False), llm_unused, desk, desk, desk, overlay)
+    res_stop = await agent_stop.run("stop", mode=OperationMode.DRIVE)
+    assert res_stop.status == "stopped"
+    assert res_stop.used_instant_router is True
+    assert len(llm_unused.calls) == 0
+
+    # 2. LLM transport failure returns status="error" and updates overlay pill
+    class _BrokenLLM:
+        async def warm_up(self) -> bool:
+            return False
+
+        async def stream_chat(
+            self,
+            system_prompt: str,
+            user_prompt: str,
+            image_jpeg: bytes | None = None,
+            enable_thinking: bool = False,
+            temperature: float | None = None,
+        ) -> AsyncIterator[str]:
+            raise RuntimeError("Ollama crashed")
+            yield ""  # pragma: no cover
+
+    ov_err = NullOverlayBridge()
+    agent_err = AgentLoop(SightlineConfig(telemetry_enabled=False), _BrokenLLM(), desk, desk, desk, ov_err)
+    res_err = await agent_err.run("Check calendar", mode=OperationMode.GUIDE)
+    assert res_err.status == "error"
+    assert "Ollama crashed" in (res_err.error or "")
+    assert any(ev["type"] == "status" and ev["state"] == OverlayState.ERROR.value for ev in ov_err.events)
+
+    # 3. Repeated invalid syntax trips max_consecutive_noops stuck breaker
+    cfg_stuck = SightlineConfig(telemetry_enabled=False)
+    cfg_stuck.safety.max_consecutive_noops = 2
+    llm_junk = ScriptedLLMClient(["not a valid command\n", "still invalid prose\n"])
+    agent_stuck = AgentLoop(cfg_stuck, llm_junk, desk, desk, desk, NullOverlayBridge())
+    res_stuck = await agent_stuck.run("Do something unclear", mode=OperationMode.DRIVE)
+    assert res_stuck.status == "stuck"
+    assert res_stuck.turns == 2

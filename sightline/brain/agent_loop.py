@@ -748,6 +748,16 @@ class AgentLoop:
                             feedback_notes.append(msg)
                             turn_rec.verification_notes.append(msg)
                             break
+                        if status == "focus_not_found":
+                            had_failed_verification = True
+                            next_turn_thinking = True
+                            msg = (
+                                f"Window or app for `{cmd.raw_line}` was not found. "
+                                "Check open taskbar apps or launch it via Start/Win key."
+                            )
+                            feedback_notes.append(msg)
+                            turn_rec.verification_notes.append(msg)
+                            break
 
                         action_history.append(cmd.raw_line)
                         turn_rec.actions_executed.append(cmd.raw_line)
@@ -816,8 +826,16 @@ class AgentLoop:
                         if status == "ask":
                             turn_ask_text = str(cmd.args.get("text", "Need clarification"))
                             break
+                        if status == "stopped":
+                            break
                         if status.startswith("denied:"):
                             turn_denied_reason = status.split(":", 1)[1]
+                            break
+                        if status in ("stale_element", "missing_element", "bg_unsupported", "focus_not_found"):
+                            had_failed_verification = True
+                            next_turn_thinking = True
+                            feedback_notes.append(f"Action `{cmd.raw_line}` failed ({status}); re-check UI state.")
+                            turn_rec.verification_notes.append(status)
                             break
                         if status == "ok" or status == "dry_run_preview":
                             action_history.append(cmd.raw_line)
