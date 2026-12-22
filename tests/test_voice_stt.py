@@ -69,3 +69,17 @@ def test_resample_linear_preserves_empty_and_same_rate() -> None:
     assert resample_linear(empty, 48000, 16000).size == 0
     arr = np.ones(100, dtype=np.float32)
     assert resample_linear(arr, 16000, 16000).size == 100
+
+
+def test_stt_artifact_only_transcript_sets_speech_detected_false() -> None:
+    import types
+
+    engine = LocalSTTEngine(VoiceConfig(backend="parakeet_onnx"))
+    engine._backend_name = "parakeet_onnx_cpu"
+    engine._model = types.SimpleNamespace(recognize=lambda _audio, sample_rate=16000: "[BLANK_AUDIO] (coughing)")
+
+    t = np.linspace(0, 0.5, 8000, endpoint=False, dtype=np.float32)
+    loud = 0.25 * np.sin(2 * np.pi * 440.0 * t).astype(np.float32)
+    res = engine.transcribe_audio(loud, sample_rate=16000)
+    assert res.text == ""
+    assert res.speech_detected is False

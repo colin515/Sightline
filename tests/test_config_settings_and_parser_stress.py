@@ -103,3 +103,21 @@ def test_streaming_parser_1_char_chunk_think_blocks_and_multiline_actions() -> N
     assert emitted[1].args["submit"] is True
     assert emitted[1].args["target_id"] == 3
     assert emitted[2].args["text"] == "Searched for lofi hip hop"
+
+
+def test_streaming_parser_case_insensitive_think_tags_1_char_chunks() -> None:
+    stream = (
+        "<THINK>internal uppercase reasoning\nclick #999\n</THINK>\n"
+        "click #2\n"
+        "<Think>mixed case reasoning</Think>"
+        'done "All set"\n'
+    )
+    parser = StreamingLineParser()
+    emitted: list[ActionCommand] = []
+    for ch in stream:
+        emitted.extend(parser.feed(ch))
+    emitted.extend(parser.flush(truncated=False))
+
+    assert [c.verb for c in emitted] == ["click", "done"]
+    assert emitted[0].args["element_id"] == 2
+    assert emitted[1].args["text"] == "All set"

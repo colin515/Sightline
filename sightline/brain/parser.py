@@ -518,10 +518,11 @@ class StreamingLineParser:
         self._buf += chunk
         commands: list[ActionCommand] = []
 
-        # Strip <think>...</think> blocks if the model emitted inline thinking tags
+        # Strip <think>...</think> blocks case-insensitively if the model emitted inline thinking tags
         while True:
+            low_buf = self._buf.lower()
             if self._in_think:
-                end_idx = self._buf.find("</think>")
+                end_idx = low_buf.find("</think>")
                 if end_idx == -1:
                     # Keep only a small tail in case `</think>` splits across chunks
                     if len(self._buf) > 16:
@@ -531,7 +532,7 @@ class StreamingLineParser:
                 self._in_think = False
                 continue
 
-            start_idx = self._buf.find("<think>")
+            start_idx = low_buf.find("<think>")
             if start_idx != -1:
                 before = self._buf[:start_idx]
                 self._buf = self._buf[start_idx + len("<think>") :]

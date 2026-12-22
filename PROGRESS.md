@@ -174,3 +174,9 @@ Run 51019802247 passed compilation and offline install/uninstall. Online setup f
 - Added `InstantRouter` edge-case tests (empty/filler-only utterances, all EN & DE scroll magnitudes, non-browser `tab N` guard) reaching **100% line coverage on `sightline/brain/instant.py` (120/120)**.
 - Added `AgentLoop` tests for pre-turn `KillSwitch` abort (zero LLM calls) and EOF-flushed mutating action verification.
 - **Four core Sightline modules now at 100% coverage:** `safety.py` (100%), `instant.py` (100%), `diff_verifier.py` (100%), and `layout.py` (100%) — **353 tests** total!
+
+## Cycle 54 — Real-Time Audio Callback Safety & Case-Insensitive `<THINK>` Stripping
+- Fixed `LocalSTTEngine.transcribe_audio()` in `sightline/voice/stt.py` to set `speech_detected=bool(cleaned)` so artifact-only ASR outputs (`[BLANK_AUDIO]`, `(coughing)`) never report `speech_detected=True` with empty text.
+- Hardened `PushToTalkRecorder.start()` in `sightline/voice/stt.py`: sets `_recording = True` before `_stream.start()` (preventing first-frame drops) and guards the PortAudio callback with non-blocking `self._lock.acquire(blocking=False)` so `stop()` never races with real-time audio capture.
+- Made `<think>...</think>` stripping case-insensitive in `StreamingLineParser.feed()` (`sightline/brain/parser.py`).
+- Verified **355 tests** (`354 passed, 1 skipped` Linux / 355 native Windows), **80% Linux / ~90% Windows coverage**, 0 ruff, 0 mypy (Linux + `--platform win32`), **70/70 (`100.0%`)** benchmarks.

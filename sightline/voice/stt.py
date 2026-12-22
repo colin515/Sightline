@@ -304,11 +304,12 @@ class LocalSTTEngine:
                 )
                 text = " ".join(seg.text for seg in segments)
 
+        cleaned = clean_transcript(text)
         return TranscriptionResult(
-            text=clean_transcript(text),
+            text=cleaned,
             backend=self._backend_name,
             elapsed_ms=(time.perf_counter() - t0) * 1000.0,
-            speech_detected=True,
+            speech_detected=bool(cleaned),
         )
 
     def transcribe_wav(self, wav_path: Path) -> TranscriptionResult:
@@ -350,16 +351,21 @@ class PushToTalkRecorder:
                 import sounddevice as sd  # type: ignore[import-untyped]
 
                 def _cb(indata: np.ndarray, _frames: int, _time_info: Any, _status: Any) -> None:
-                    if not self._recording:
+                    if not self._lock.acquire(blocking=False):
                         return
-                    mono = indata[:, 0].copy() if indata.ndim > 1 else indata.copy()
-                    remaining = self._max_samples - self._buffered_samples
-                    if remaining <= 0:
-                        return
-                    if mono.size > remaining:
-                        mono = mono[:remaining]
-                    self._chunks.append(mono)
-                    self._buffered_samples += int(mono.size)
+                    try:
+                        if not self._recording:
+                            return
+                        mono = indata[:, 0].copy() if indata.ndim > 1 else indata.copy()
+                        remaining = self._max_samples - self._buffered_samples
+                        if remaining <= 0:
+                            return
+                        if mono.size > remaining:
+                            mono = mono[:remaining]
+                        self._chunks.append(mono)
+                        self._buffered_samples += int(mono.size)
+                    finally:
+                        self._lock.release()
 
                 self._stream = sd.InputStream(
                     samplerate=self.config.sample_rate,
@@ -367,9 +373,11 @@ class PushToTalkRecorder:
                     dtype="float32",
                     callback=_cb,
                 )
-                self._stream.start()
                 self._recording = True
+                self._stream.start()
             except Exception as exc:
+                self._recording = False
+                self._stream = None
                 logger.warning("Microphone capture failed: %s", exc)
                 return False
 
