@@ -123,7 +123,9 @@ class SightlineConfig(BaseModel):
     def save(self, path: Path | None = None) -> Path:
         target = path or self.config_path
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(self.model_dump_json(indent=2), encoding="utf-8")
+        tmp_path = target.with_suffix(target.suffix + ".tmp")
+        tmp_path.write_text(self.model_dump_json(indent=2), encoding="utf-8")
+        os.replace(tmp_path, target)
         return target
 
     @classmethod

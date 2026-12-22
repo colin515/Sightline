@@ -249,7 +249,7 @@ class SettingsDialog(QDialog):
 
         btn_row = QHBoxLayout()
         vram_btn = QPushButton("Check VRAM")
-        vram_btn.clicked.connect(self.refresh_vram_status)
+        vram_btn.clicked.connect(lambda _checked=False: self.refresh_vram_status())
         btn_row.addWidget(vram_btn)
 
         save_btn = QPushButton("Save")
@@ -260,24 +260,28 @@ class SettingsDialog(QDialog):
         btn_row.addWidget(cancel_btn)
         form.addRow(btn_row)
 
-    def refresh_vram_status(self) -> None:
-        """Query local GPU telemetry and Ollama `/api/ps` VRAM residency."""
+    def refresh_vram_status(self, offline: bool = False) -> None:
+        """Query local GPU telemetry and live Ollama `/api/ps` VRAM residency."""
         try:
             asyncio.get_running_loop()
             self.vram_label.setText("VRAM check deferred while async loop active.")
             return
         except RuntimeError:
             pass
-        report = asyncio.run(run_doctor(self.config, offline=True))
-        if report.gpu_name:
-            self.vram_label.setText(
-                f"{report.gpu_name} ({report.gpu_vram_mb} MB VRAM) — "
-                f"KV cache target: {self.config.ollama.expected_kv_cache_type}"
-            )
-        else:
-            self.vram_label.setText(
-                f"No NVIDIA GPU telemetry detected (KV cache target: {self.config.ollama.expected_kv_cache_type})"
-            )
+        report = asyncio.run(run_doctor(self.config, offline=offline))
+        gpu_part = (
+            f"{report.gpu_name} ({report.gpu_vram_mb} MB VRAM)"
+            if report.gpu_name
+            else "No NVIDIA GPU telemetry detected"
+        )
+        model_chk = next(
+            (c for c in report.checks if c.name.startswith("Local Model")),
+            None,
+        )
+        ollama_part = f" | {model_chk.detail}" if model_chk is not None else ""
+        self.vram_label.setText(
+            f"{gpu_part}{ollama_part} — KV cache target: {self.config.ollama.expected_kv_cache_type}"
+        )
 
     def _save(self) -> None:
         self.config.safety.default_mode = OperationMode(self.mode_box.currentText())
