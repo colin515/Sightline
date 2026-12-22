@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import os
 import subprocess
 import sys
 import time
@@ -627,9 +628,16 @@ class Win32InputDriver:
                 user32.SetForegroundWindow(hwnd)
             return True
 
-        # Fallback: launch well-known safe Windows app
+        # Fallback: launch well-known safe Windows app (os.startfile resolves App Paths & URI schemes cleanly)
         if needle in COMMON_WIN_APPS:
             target = COMMON_WIN_APPS[needle]
+            try:
+                startfile = getattr(os, "startfile", None)
+                if callable(startfile):
+                    startfile(target)
+                    return True
+            except OSError:
+                pass
             try:
                 if target.endswith(":"):
                     subprocess.Popen(
@@ -638,7 +646,11 @@ class Win32InputDriver:
                         creationflags=0x08000000,  # CREATE_NO_WINDOW
                     )
                 else:
-                    subprocess.Popen([target], shell=False)
+                    subprocess.Popen(
+                        [target],
+                        shell=False,
+                        creationflags=0x08000000 if sys.platform == "win32" else 0,
+                    )
                 return True
             except OSError:
                 return False
@@ -651,29 +663,32 @@ class Win32InputDriver:
         try:
             import uiautomation as auto  # type: ignore[import-untyped]
 
-            ctrl = auto.ControlFromPoint(element.rect.center_x, element.rect.center_y)
-            if ctrl is None:
-                return False
-            if element.supports_invoke:
-                pat = ctrl.GetPattern(auto.PatternId.InvokePattern)
-                if pat is not None:
-                    pat.Invoke()
+            with auto.UIAutomationInitializerInThread():
+                ctrl = auto.ControlFromPoint(element.rect.center_x, element.rect.center_y)
+                if ctrl is None:
+                    return False
+                if element.runtime_id and tuple(ctrl.GetRuntimeId() or ()) != element.runtime_id:
+                    return False
+                if element.supports_invoke:
+                    pat = ctrl.GetPattern(auto.PatternId.InvokePattern)
+                    if pat is not None:
+                        pat.Invoke()
+                        return True
+                if element.supports_toggle:
+                    pat = ctrl.GetPattern(auto.PatternId.TogglePattern)
+                    if pat is not None:
+                        pat.Toggle()
+                        return True
+                if element.supports_select:
+                    pat = ctrl.GetPattern(auto.PatternId.SelectionItemPattern)
+                    if pat is not None:
+                        pat.Select()
+                        return True
+                # Fallback: LegacyIAccessible default action
+                legacy = ctrl.GetPattern(auto.PatternId.LegacyIAccessiblePattern)
+                if legacy is not None:
+                    legacy.DoDefaultAction()
                     return True
-            if element.supports_toggle:
-                pat = ctrl.GetPattern(auto.PatternId.TogglePattern)
-                if pat is not None:
-                    pat.Toggle()
-                    return True
-            if element.supports_select:
-                pat = ctrl.GetPattern(auto.PatternId.SelectionItemPattern)
-                if pat is not None:
-                    pat.Select()
-                    return True
-            # Fallback: LegacyIAccessible default action
-            legacy = ctrl.GetPattern(auto.PatternId.LegacyIAccessiblePattern)
-            if legacy is not None:
-                legacy.DoDefaultAction()
-                return True
         except Exception:
             return False
         return False
@@ -690,15 +705,18 @@ class Win32InputDriver:
         try:
             import uiautomation as auto  # type: ignore[import-untyped]
 
-            ctrl = auto.ControlFromPoint(element.rect.center_x, element.rect.center_y)
-            if ctrl is None:
-                return False
             if submit:
                 return False  # Require a separate UIA submit button.
-            pat = ctrl.GetPattern(auto.PatternId.ValuePattern)
-            if pat is not None and not pat.IsReadOnly:
-                pat.SetValue(text)
-                return True
+            with auto.UIAutomationInitializerInThread():
+                ctrl = auto.ControlFromPoint(element.rect.center_x, element.rect.center_y)
+                if ctrl is None:
+                    return False
+                if element.runtime_id and tuple(ctrl.GetRuntimeId() or ()) != element.runtime_id:
+                    return False
+                pat = ctrl.GetPattern(auto.PatternId.ValuePattern)
+                if pat is not None and not pat.IsReadOnly:
+                    pat.SetValue(text)
+                    return True
         except Exception:
             return False
         return False

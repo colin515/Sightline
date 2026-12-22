@@ -5,12 +5,12 @@ configfile: pyproject.toml
 testpaths: tests
 plugins: cov-7.1.0, huggingface_hub-2.8.0, asyncio-1.5.0, anyio-4.16.0
 asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
-collected 355 items
+collected 357 items
 
 tests/e2e/test_agent_scenarios.py ........                               [  2%]
-tests/test_agent_loop_edge_cases.py .......                              [  4%]
-tests/test_capture_and_dpi.py .........                                  [  6%]
-tests/test_capture_and_uia.py ....                                       [  7%]
+tests/test_agent_loop_edge_cases.py ........                             [  4%]
+tests/test_capture_and_dpi.py .........                                  [  7%]
+tests/test_capture_and_uia.py ....                                       [  8%]
 tests/test_capture_ipc_doctor_icon.py ............                       [ 11%]
 tests/test_cli_and_doctor.py ........                                    [ 13%]
 tests/test_cli_doctor_and_tray.py ....                                   [ 14%]
@@ -18,7 +18,7 @@ tests/test_complex_planning_and_anti_typeahead.py .........              [ 17%]
 tests/test_config_settings_and_parser_stress.py ....                     [ 18%]
 tests/test_diff_verifier_edge_cases.py ....                              [ 19%]
 tests/test_fuzz_and_adversarial.py .................................     [ 28%]
-tests/test_german_instant_and_vram.py ...............                    [ 32%]
+tests/test_german_instant_and_vram.py ...............                    [ 33%]
 tests/test_instance_lock_and_de_safety.py ................               [ 37%]
 tests/test_instant_router.py .........................                   [ 44%]
 tests/test_instant_voice_and_tray.py ..........................          [ 51%]
@@ -35,7 +35,7 @@ tests/test_safety_and_killswitch.py .................................... [ 89%]
                                                                          [ 89%]
 tests/test_telemetry_and_staleness.py ....                               [ 90%]
 tests/test_voice_stt.py .....                                            [ 92%]
-tests/test_win32_input_and_runtime.py .............                      [ 96%]
+tests/test_win32_input_and_runtime.py ..............                     [ 96%]
 tests/test_windows_native.py ...........s..                              [100%]
 
 - generated xml file: /home/antigravity/colin515/Sightline/docs/verification/junit.xml -
@@ -47,7 +47,7 @@ Name                               Stmts   Miss  Cover
 sightline/__init__.py                  4      0   100%
 sightline/__main__.py                  4      4     0%
 sightline/brain/__init__.py            0      0   100%
-sightline/brain/agent_loop.py        545     81    85%
+sightline/brain/agent_loop.py        548     81    85%
 sightline/brain/capture.py           164      5    97%
 sightline/brain/diff_verifier.py      76      0   100%
 sightline/brain/instant.py           120      0   100%
@@ -65,7 +65,7 @@ sightline/overlay/overlay_app.py     608     95    84%
 sightline/overlay/protocol.py        205     24    88%
 sightline/overlay/qt_bridge.py        63      4    94%
 sightline/runtime.py                 183     26    86%
-sightline/simulator.py               200     13    94%
+sightline/simulator.py               200     12    94%
 sightline/ui/__init__.py               0      0   100%
 sightline/ui/doctor.py               164     22    87%
 sightline/ui/theme.py                  6      0   100%
@@ -75,9 +75,9 @@ sightline/voice/stt.py               256     52    80%
 sightline/win32/__init__.py            0      0   100%
 sightline/win32/dpi.py               120     92    23%
 sightline/win32/hotkeys.py           141     35    75%
-sightline/win32/input_driver.py      395    221    44%
+sightline/win32/input_driver.py      409    207    49%
 sightline/win32/instance_lock.py      69     26    62%
 ------------------------------------------------------
-TOTAL                               5205   1033    80%
+TOTAL                               5222   1018    81%
 Coverage XML written to file docs/verification/coverage.xml
-======================= 354 passed, 1 skipped in 13.21s ========================
+======================= 356 passed, 1 skipped in 14.00s ========================

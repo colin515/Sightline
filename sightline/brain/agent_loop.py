@@ -288,6 +288,7 @@ class AgentLoop:
         cmd: ActionCommand,
         snapshot: UISnapshot,
         frame: ScreenFrame | None,
+        id_snapshot: UISnapshot | None = None,
     ) -> tuple[tuple[int, int] | None, UIElement | None, bool]:
         """Resolve `#id` (with live pre-click re-verification) or norm1000/pixel coordinates.
 
@@ -296,7 +297,8 @@ class AgentLoop:
         """
         el_id = cmd.args.get("element_id") or cmd.args.get("target_id")
         if el_id is not None:
-            el = snapshot.by_id(int(el_id))
+            lookup_snap = id_snapshot or snapshot
+            el = lookup_snap.by_id(int(el_id))
             if el is None:
                 return (None, None, False)
             refreshed = self.uia.reverify_element(el)
@@ -346,9 +348,12 @@ class AgentLoop:
         mode: OperationMode,
         snapshot: UISnapshot,
         frame: ScreenFrame | None,
+        id_snapshot: UISnapshot | None = None,
     ) -> tuple[str, tuple[int, int] | None, UIElement | None]:
         """Execute a single validated ActionCommand through SafetyGate, returning (status, target_pt, target_el)."""
-        target_pt, target_el, is_stale = self._resolve_point(cmd, snapshot, frame)
+        target_pt, target_el, is_stale = self._resolve_point(
+            cmd, snapshot, frame, id_snapshot=id_snapshot
+        )
 
         if is_stale and cmd.is_mutating:
             return ("stale_element", None, None)
@@ -401,8 +406,10 @@ class AgentLoop:
             await self.overlay.clear_overlays()
             return ("ok", None, None)
 
+        lookup_snap = id_snapshot or snapshot
+
         if cmd.verb == "draw_box":
-            rect = self._resolve_rect(cmd, snapshot, frame)
+            rect = self._resolve_rect(cmd, lookup_snap, frame)
             if rect is None:
                 return ("missing_element", None, None)
             await self.overlay.draw_box(
@@ -414,7 +421,7 @@ class AgentLoop:
             return ("ok", rect.center, target_el)
 
         if cmd.verb == "highlight":
-            rect = self._resolve_rect(cmd, snapshot, frame)
+            rect = self._resolve_rect(cmd, lookup_snap, frame)
             if rect is None:
                 return ("missing_element", None, None)
             await self.overlay.highlight(
@@ -427,8 +434,8 @@ class AgentLoop:
         if cmd.verb == "draw_arrow":
             space = CoordinateSpace(cmd.args.get("space", self.config.ollama.coordinate_space.value))
             if "from_id" in cmd.args and "to_id" in cmd.args:
-                el_a = snapshot.by_id(int(cmd.args["from_id"]))
-                el_b = snapshot.by_id(int(cmd.args["to_id"]))
+                el_a = lookup_snap.by_id(int(cmd.args["from_id"]))
+                el_b = lookup_snap.by_id(int(cmd.args["to_id"]))
                 if el_a is None or el_b is None:
                     return ("missing_element", None, None)
                 x1, y1 = el_a.rect.center
@@ -702,8 +709,9 @@ class AgentLoop:
             )
             cap_ms = (time.perf_counter() - t_cap) * 1000.0
 
+            prompt_uia = uia_before
             uia_table = format_uia_table(
-                uia_before,
+                prompt_uia,
                 frame_before.monitor,
                 coordinate_space=coord_space,
             )
@@ -764,7 +772,11 @@ class AgentLoop:
                             cmd.raw_line[:60],
                         )
                         status, target_pt, target_el = await self._execute_command(
-                            cmd, active_mode, uia_before, frame_before
+                            cmd,
+                            active_mode,
+                            uia_before,
+                            frame_before,
+                            id_snapshot=prompt_uia,
                         )
                         actions_this_turn += 1
 
@@ -879,7 +891,11 @@ class AgentLoop:
                         if actions_this_turn >= self.config.safety.max_actions_per_turn:
                             break
                         status, target_pt, target_el = await self._execute_command(
-                            cmd, active_mode, uia_before, frame_before
+                            cmd,
+                            active_mode,
+                            uia_before,
+                            frame_before,
+                            id_snapshot=prompt_uia,
                         )
                         actions_this_turn += 1
                         if status == "done":

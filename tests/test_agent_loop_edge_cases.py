@@ -262,3 +262,52 @@ async def test_agent_loop_kill_switch_before_turn_and_eof_flush_mutating_click()
     assert "click #1" in res_eof.actions_run
 
 
+@pytest.mark.asyncio
+async def test_agent_loop_pins_prompt_element_ids_across_mid_turn_focus_renumbering() -> None:
+    """If click #2 focuses Search Box and re-sorts it to #1 in live UIA, a follow-up `type ... target=#2` in the same turn must still target Search Box, not the renumbered #2."""
+    from sightline.brain.uia_tree import prune_and_number_elements
+    from sightline.models import UISnapshot
+
+    submitted_queries: list[str] = []
+    menu_clicks = {"count": 0}
+
+    def _on_menu(_d: SimulatedDesktop) -> None:
+        menu_clicks["count"] += 1
+
+    def _on_search_submit(_d: SimulatedDesktop, text: str) -> None:
+        submitted_queries.append(text)
+
+    desk = SimulatedDesktop(
+        widgets=[
+            SimWidget(1, "button", "Menu", Rect(100, 100, 100, 40), on_click=_on_menu),
+            SimWidget(2, "search", "Search", Rect(400, 100, 300, 40), on_submit=_on_search_submit),
+        ]
+    )
+
+    # Simulate real WindowsUIAProvider focus-first renumbering on snapshot()
+    orig_snap = desk.snapshot
+
+    def _focus_renumbering_snap(max_elements: int = 100) -> UISnapshot:
+        raw = orig_snap(max_elements=max_elements)
+        renumbered = prune_and_number_elements(list(raw.elements), max_elements=max_elements)
+        foc = next((e.element_id for e in renumbered if e.focused), None)
+        return UISnapshot(
+            elements=renumbered,
+            foreground_window=raw.foreground_window,
+            foreground_process=raw.foreground_process,
+            focused_element_id=foc,
+            tree_hash=raw.tree_hash,
+            timestamp=raw.timestamp,
+        )
+
+    desk.snapshot = _focus_renumbering_snap  # type: ignore[method-assign]
+    llm = ScriptedLLMClient(['click #2\ntype "lofi" submit=true target=#2\ndone "Searched"\n'])
+    agent = AgentLoop(
+        SightlineConfig(telemetry_enabled=False), llm, desk, desk, desk, NullOverlayBridge()
+    )
+    res = await agent.run("Search for lofi", mode=OperationMode.DRIVE)
+    assert res.status == "done"
+    assert menu_clicks["count"] == 0, "Renumbered #2 (Menu) must NEVER be clicked!"
+    assert submitted_queries == ["lofi"]
+
+

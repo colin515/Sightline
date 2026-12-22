@@ -83,3 +83,6 @@ Use a generation counter to invalidate stale transcriptions and submissions. Onl
 
 ## DEC-018 • Bootstrap provenance
 Load the Windows PowerShell inbox modules explicitly. Keep Authenticode validation mandatory and generate a fresh Doctor report on each installation.
+
+## DEC-019 • Worker-Thread COM, Background Identity & ShellExecuteW App Paths
+Wrap `Win32InputDriver.background_invoke` and `background_set_value` in `UIAutomationInitializerInThread()` so COM/UIA calls from the `sightline-brain` daemon thread never fail with `CoInitialize has not been called`, and re-verify `element.runtime_id` before invoking or mutating values. In `focus_window`, prefer `os.startfile` (`ShellExecuteW`) for known app launches so Windows App Paths (`chrome.exe`, `msedge.exe`, `firefox.exe`, `winword.exe`, `excel.exe`, `outlook.exe`) and URI schemes (`ms-settings:`) resolve cleanly without `cmd.exe` flashes.

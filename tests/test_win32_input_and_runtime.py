@@ -538,3 +538,91 @@ def test_cancel_before_paste_and_partial_input_stop_submit(monkeypatch) -> None:
     monkeypatch.setattr(driver,"_send_inputs",lambda events:batches.append(events) or 0)
     driver.type_text("äöü",submit=True)
     assert len(batches)==1 and driver.last_uipi_blocked
+
+
+def test_background_uia_initializes_com_and_checks_runtime_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+    from contextlib import contextmanager
+
+    from sightline.models import UIElement
+
+    com_enters = {"count": 0}
+    invoked = {"count": 0}
+    set_vals: list[str] = []
+
+    @contextmanager
+    def _fake_com() -> Any:
+        com_enters["count"] += 1
+        yield
+
+    class _FakeInvoke:
+        def Invoke(self) -> None:
+            invoked["count"] += 1
+
+    class _FakeValue:
+        IsReadOnly = False
+
+        def SetValue(self, val: str) -> None:
+            set_vals.append(val)
+
+    class _FakeCtrl:
+        def __init__(self, rtid: list[int] | None) -> None:
+            self._rtid = rtid
+
+        def GetRuntimeId(self) -> list[int] | None:
+            return self._rtid
+
+        def GetPattern(self, pid: int) -> Any:
+            if pid == 1:
+                return _FakeInvoke()
+            if pid == 2:
+                return _FakeValue()
+            return None
+
+    active_ctrl = {"obj": _FakeCtrl([42, 7])}
+    fake_auto = types.SimpleNamespace(
+        UIAutomationInitializerInThread=_fake_com,
+        ControlFromPoint=lambda _x, _y: active_ctrl["obj"],
+        PatternId=types.SimpleNamespace(
+            InvokePattern=1,
+            ValuePattern=2,
+            TogglePattern=3,
+            SelectionItemPattern=4,
+            LegacyIAccessiblePattern=5,
+        ),
+    )
+
+    driver = Win32InputDriver(enable_native=False)
+    driver._native_enabled = True
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setitem(sys.modules, "uiautomation", fake_auto)
+
+    el = UIElement(
+        1,
+        "button",
+        "Apply",
+        Rect(100, 100, 80, 32),
+        supports_invoke=True,
+        supports_value=True,
+        runtime_id=(42, 7),
+    )
+
+    # Matching RuntimeId succeeds and initializes thread COM
+    assert driver.background_invoke(el) is True
+    assert invoked["count"] == 1
+    assert com_enters["count"] == 1
+
+    # Mismatched RuntimeId refuses to invoke
+    active_ctrl["obj"] = _FakeCtrl([99, 1])
+    assert driver.background_invoke(el) is False
+    assert invoked["count"] == 1
+    assert com_enters["count"] == 2
+
+    # ValuePattern checks RuntimeId + COM and refuses submit=True
+    active_ctrl["obj"] = _FakeCtrl([42, 7])
+    assert driver.background_set_value(el, "hello", submit=True) is False
+    assert driver.background_set_value(el, "hello", submit=False) is True
+    assert set_vals == ["hello"]
+    active_ctrl["obj"] = _FakeCtrl(None)
+    assert driver.background_set_value(el, "stale", submit=False) is False
+    assert set_vals == ["hello"]
