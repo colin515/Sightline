@@ -42,7 +42,6 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Execution safety mode (default: guide).",
     )
     run_p.add_argument("--text", required=True, help="Natural language command or goal.")
-    run_p.add_argument("--yes", action="store_true", help="Auto-approve confirmation prompts (CLI only).")
 
     # sightline simulate
     sim_p = sub.add_parser("simulate", help="Run built-in end-to-end agent & safety simulations.")
@@ -172,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
         capturer = MssScreenCapturer(config.capture)
         uia = WindowsUIAProvider()
         driver = Win32InputDriver()
-        overlay = NullOverlayBridge(auto_confirm=bool(args.yes))
+        overlay = NullOverlayBridge(auto_confirm=False)
         agent = AgentLoop(
             config=config,
             llm=llm,

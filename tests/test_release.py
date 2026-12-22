@@ -82,11 +82,11 @@ def test_reverify_identity(monkeypatch):
         ControlFromPoint=lambda x, y: ctrl,
     )
     monkeypatch.setitem(sys.modules, "uiautomation", auto)
+    verify = WindowsUIAProvider().reverify_element
     monkeypatch.setattr(sys, "platform", "win32")
     el = prune_and_number_elements(
         [UIElement(1, "button", "OK", Rect(0, 0, 100, 40), window_handle=123, runtime_id=(1,))]
     )[0]
-    verify = WindowsUIAProvider().reverify_element
     assert verify(el) == el
     fg.NativeWindowHandle = 124
     assert verify(el) is None
@@ -95,3 +95,18 @@ def test_reverify_identity(monkeypatch):
     assert verify(el) is None
     del ctrl.BoundingRectangle
     assert verify(el) is None
+
+
+def test_no_cli_blanket_approval():
+    from sightline.cli import _build_parser
+    with pytest.raises(SystemExit):
+        _build_parser().parse_args(["run", "--text", "delete", "--yes"])
+
+
+def test_installer_failure_propagation():
+    from pathlib import Path
+    runtime = Path("installer/setup_runtime.ps1").read_text(encoding="utf-8")
+    assert "if ($failedSteps.Count)" in runtime and "exit 1" in runtime
+    assert runtime.index("SHA256 mismatch") < runtime.index("Move-Item")
+    setup = Path("installer/SightlineSetup.iss").read_text(encoding="utf-8")
+    assert "GetCustomSetupExitCode" in setup and "ResultCode <> 0" in setup

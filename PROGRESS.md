@@ -132,3 +132,6 @@ Found 1 error in 1 file (checked 32 source files)
 ~~~
 Baseline router timings in milliseconds
 {"n": 10000, "median_ms": 0.003305, "p99_ms": 0.031398, "max_ms": 1.552605}
+
+## Bootstrap and CI
+Runtime failures propagate to Setup. Added Windows JUnit and coverage retention, CLI approval guard and isolated regression checks.

@@ -54,10 +54,41 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilen
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Sightline"; ValueData: """{app}\{#MyAppExeName}"""; Flags: uninsdeletevalue; Tasks: startup
 
 [Run]
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\installer\setup_runtime.ps1"" -InstallDir ""{app}"""; StatusMsg: "Configuring Ollama (8 GB VRAM), pulling qwen3.5:9b, and downloading Parakeet V3 ONNX speech model..."; Flags: waituntilterminated; Tasks: setup_runtime
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
+[UninstallDelete]
+Type: files; Name: "{app}\install-doctor.json"
+
 [Code]
+var
+  RuntimeFailed: Boolean;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  ResultCode: Integer;
+begin
+  if (CurStep = ssPostInstall) and WizardIsTaskSelected('setup_runtime') then
+  begin
+    WizardForm.StatusLabel.Caption := 'Setting up Ollama, qwen3.5:9b and Parakeet voice models...';
+    RuntimeFailed := not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      ExpandConstant('-NoProfile -ExecutionPolicy Bypass -File "{app}\installer\setup_runtime.ps1" -InstallDir "{app}"'),
+      '', SW_SHOW, ewWaitUntilTerminated, ResultCode);
+    RuntimeFailed := RuntimeFailed or (ResultCode <> 0);
+    if RuntimeFailed then
+    begin
+      Log(Format('Runtime setup failed with code %d', [ResultCode]));
+      SuppressibleMsgBox('Sightline is installed but local AI setup failed. Retry in Diagnostics.',
+                         mbError, MB_OK, IDOK);
+    end;
+  end;
+end;
+
+function GetCustomSetupExitCode: Integer;
+begin
+  Result := 0;
+  if RuntimeFailed then Result := 10;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   ModelsDir: string;

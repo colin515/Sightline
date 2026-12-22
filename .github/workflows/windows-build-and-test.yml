@@ -36,14 +36,25 @@ jobs:
       - name: Lint (ruff) & Type Check (mypy)
         shell: pwsh
         run: |
-          ruff check sightline tests bench
+          ruff check .
+          if ($LASTEXITCODE -ne 0) { throw "Lint failed" }
           mypy sightline
 
       - name: Run full native Windows test suite (including Win32 UIA & PySide6 overlay)
         shell: pwsh
         run: |
-          pytest -v --cov=sightline --cov-report=term-missing
+          pytest -v --junitxml=junit.xml --cov=sightline --cov-report=term-missing --cov-report=xml
+          if ($LASTEXITCODE -ne 0) { throw "Tests failed" }
           python bench/benchmark_suite.py
+
+      - name: Preserve Windows verification reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Windows-verification
+          path: |
+            junit.xml
+            coverage.xml
 
       - name: Generate Windows multi-resolution icon
         shell: pwsh
@@ -87,6 +98,7 @@ jobs:
           }
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File "installer/setup_runtime.ps1" `
             -InstallDir "$PWD\dist\Sightline" -SkipOllamaInstall -SkipModelPull -SkipSttDownload
+          if ($LASTEXITCODE -ne 0) { throw "Runtime check failed" }
 
       - name: Ensure Inno Setup 6 (ISCC) is available
         shell: pwsh

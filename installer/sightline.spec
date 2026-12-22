@@ -20,18 +20,18 @@ extra_hidden = []
 for pkg in ("onnx_asr", "onnxruntime", "faster_whisper", "ctranslate2", "sounddevice", "_sounddevice_data", "tokenizers"):
     try:
         extra_datas += collect_data_files(pkg)
-    except Exception:
-        pass
+    except Exception as exc:
+        raise RuntimeError(f"Failed to collect {pkg}") from exc
     try:
         extra_binaries += collect_dynamic_libs(pkg)
-    except Exception:
-        pass
+    except Exception as exc:
+        raise RuntimeError(f"Failed to collect {pkg}") from exc
 
 for pkg in ("onnx_asr", "faster_whisper"):
     try:
         extra_hidden += collect_submodules(pkg)
-    except Exception:
-        pass
+    except Exception as exc:
+        raise RuntimeError(f"Failed to collect {pkg}") from exc
 
 hiddenimports = [
     "sightline",
@@ -62,6 +62,7 @@ hiddenimports = [
     "sightline.ui.tray",
     "PySide6.QtCore",
     "PySide6.QtGui",
+    "PySide6.QtSvg",
     "PySide6.QtWidgets",
     "httpx",
     "httpcore",

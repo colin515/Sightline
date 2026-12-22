@@ -68,3 +68,6 @@ This file records autonomous architectural and engineering decisions made during
 ## DEC-013 • Fail closed on lost targets and malformed streams
 
 Keep foreground HWND and UIA runtime ID through pruning. Reject replacement controls, recheck after confirmation, and require a separate UIA submit button in Background. Abort malformed streams to avoid joining fragments into a new command.
+
+## DEC-014 • Separate installation and runtime readiness
+Return code 10 for an incomplete runtime after app installation. Preserve partial downloads and safe offline smoke checks. CLI runs deny actions needing interactive confirmation.

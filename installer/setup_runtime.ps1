@@ -16,6 +16,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$failedSteps = @()
+$offlineCheck = $SkipOllamaInstall -and $SkipModelPull -and $SkipSttDownload
 $ProgressPreference = "SilentlyContinue"
 
 function Write-Step {
@@ -45,12 +47,18 @@ function Invoke-DownloadWithRetry {
     if ($parent -and -not (Test-Path $parent)) {
         New-Item -ItemType Directory -Path $parent -Force | Out-Null
     }
+    $finalPath = $Destination
+    $Destination = "$finalPath.partial"
     for ($attempt = 1; $attempt -le $MaxRetries; $attempt++) {
         try {
             Write-Host "  Downloading $(Split-Path -Leaf $Destination) (attempt $attempt/$MaxRetries)..."
             if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
                 & curl.exe -fL --retry 3 --retry-delay 2 -C - -o $Destination $Url
-                if ($LASTEXITCODE -ne 0) { throw "curl exited with code $LASTEXITCODE" }
+                if ($LASTEXITCODE -ne 0) {
+                    $code = $LASTEXITCODE
+                    if ($code -in 22,33,36) { Remove-Item $Destination -Force -ErrorAction SilentlyContinue }
+                    throw "curl exited with code $code"
+                }
             } else {
                 Invoke-WebRequest -Uri $Url -OutFile $Destination -UseBasicParsing
             }
@@ -64,6 +72,7 @@ function Invoke-DownloadWithRetry {
                     throw "SHA256 mismatch: expected $ExpectedSha256, got $actual"
                 }
             }
+            Move-Item -LiteralPath $Destination -Destination $finalPath -Force
             return $true
         } catch {
             Write-Warn "Download failed on attempt ${attempt}: $_"
@@ -138,19 +147,26 @@ if ($ollamaExe) {
     $ollamaInstaller = Join-Path $env:TEMP "OllamaSetup.exe"
     $downloaded = Invoke-DownloadWithRetry -Url "https://ollama.com/download/OllamaSetup.exe" -Destination $ollamaInstaller
     if ($downloaded) {
+        $signature = Get-AuthenticodeSignature -FilePath $ollamaInstaller
+        if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Ollama') {
+            throw "Unexpected Ollama installer signature. Installation stopped."
+        }
         Write-Host "  Installing Ollama silently..."
         $proc = Start-Process -FilePath $ollamaInstaller -ArgumentList "/VERYSILENT", "/NORESTART" -Wait -PassThru
         Remove-Item -Path $ollamaInstaller -Force -ErrorAction SilentlyContinue
         if ($proc.ExitCode -ne 0) {
+            $failedSteps += "Ollama installer returned"
             Write-Warn "Ollama installer returned exit code $($proc.ExitCode)."
         }
         $ollamaExe = Find-OllamaExe
         if ($ollamaExe) {
             Write-Ok "Ollama installed at $ollamaExe"
         } else {
+            $failedSteps += "Ollama binary not detected"
             Write-Warn "Ollama binary not detected on PATH yet; you may need to restart your session."
         }
     } else {
+        $failedSteps += "Could not download OllamaSetup"
         Write-Warn "Could not download OllamaSetup.exe (check internet connection)."
     }
 } else {
@@ -167,13 +183,13 @@ $envVars = @{
     "OLLAMA_MAX_LOADED_MODELS" = "1"
 }
 foreach ($kvp in $envVars.GetEnumerator()) {
-    [Environment]::SetEnvironmentVariable($kvp.Key, $kvp.Value, "User")
+    if (-not $offlineCheck) { [Environment]::SetEnvironmentVariable($kvp.Key, $kvp.Value, "User") }
     Set-Item -Path "Env:$($kvp.Key)" -Value $kvp.Value
-    Write-Ok "Set $($kvp.Key)=$($kvp.Value) (persistent User scope)"
+    Write-Ok "Set $($kvp.Key)=$($kvp.Value)"
 }
 
 # Restart Ollama service cleanly so the 8 GB VRAM variables take effect immediately
-if ($ollamaExe) {
+if ($ollamaExe -and -not $offlineCheck) {
     Write-Host "  Restarting Ollama service with new VRAM environment variables..."
     Get-Process -Name "ollama", "ollama app" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 2
@@ -190,6 +206,7 @@ if ($ollamaExe) {
     if ($ready) {
         Write-Ok "Ollama service is running at http://127.0.0.1:11434"
     } else {
+        $failedSteps += "Ollama service did not respond"
         Write-Warn "Ollama service did not respond within 10s; checking TCP port 11434..."
         try {
             $listeners = Get-NetTCPConnection -LocalPort 11434 -State Listen -ErrorAction SilentlyContinue
@@ -222,9 +239,11 @@ if ($SkipModelPull) {
     if ($pulled) {
         Write-Ok "Model $ModelName ready inside Ollama!"
     } else {
+        $failedSteps += "Could not finish pulling"
         Write-Warn "Could not finish pulling $ModelName right now. Sightline's first-run screen will let you retry."
     }
 } else {
+    $failedSteps += "Skipping $ModelName pull because"
     Write-Warn "Skipping $ModelName pull because Ollama is not installed."
 }
 
@@ -261,6 +280,7 @@ if ($SkipSttDownload) {
         $ok = Invoke-DownloadWithRetry -Url "$hfBase/$file" -Destination $dest -ExpectedSha256 $sha
         if (-not $ok) {
             $allOk = $false
+            $failedSteps += "Failed to download $file"
             Write-Warn "Failed to download $file (Sightline will automatically fall back to faster-whisper CPU or retry on launch)."
         } else {
             Write-Ok "Downloaded & SHA-256 verified $file"
@@ -287,20 +307,29 @@ if (Test-Path $sightlineCli) {
             $doctorArgs += "--offline"
         }
         $jsonLines = & $sightlineCli @doctorArgs
+        $doctorExit = $LASTEXITCODE
         $jsonText = ($jsonLines -join "`n").Trim()
+        if (-not $jsonText) { throw "Empty doctor response" }
         if ($jsonText) {
             $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
             [System.IO.File]::WriteAllText($reportPath, $jsonText, $utf8NoBom)
-            $null = $jsonText | ConvertFrom-Json
+            $report = $jsonText | ConvertFrom-Json
+            if ($doctorExit -ne 0 -or -not $report.checks) { throw "Doctor failed. See $reportPath" }
             Write-Ok "Valid diagnostic report written to $reportPath"
         }
     } catch {
+        $failedSteps += "Doctor"
         Write-Warn "Sightline doctor reported warnings (see first-run screen): $_"
     }
 } else {
+    $failedSteps += "Sightline executable not found"
     Write-Warn "Sightline executable not found in $InstallDir"
 }
 
 Write-Host ""
+if ($failedSteps.Count) {
+    Write-Warn ("Setup incomplete. Retry from Diagnostics. " + ($failedSteps -join ", "))
+    exit 1
+}
 Write-Host "Sightline runtime setup complete!" -ForegroundColor Green
 exit 0
