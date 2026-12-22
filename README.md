@@ -21,7 +21,7 @@ Sightline sees your screen, reads the Windows UI Automation accessibility tree, 
      - `OLLAMA_MAX_LOADED_MODELS=1`
    - Pulls **`qwen3.5:9b`** (resumable retry on network drops).
    - Downloads & SHA-256 verifies **Parakeet TDT 0.6B v3 ONNX (int8 CPU)** speech files into `%LocalAppData%\Sightline\models\stt\`.
-   - Runs `SightlineCLI.exe doctor --json` and opens the First-Run Diagnostic & **Test Guide Mode** window (with **Auto-Setup**, **Live VRAM Monitor**, and **Copy Diagnostics JSON**).
+   - Runs `SightlineCLI.exe doctor --json` and opens **Set up Sightline**, where you can check local services, set up models, try Guide mode, or copy the diagnostics report.
 
 > Every push to `main` compiles `SightlineSetup.exe` on `windows-latest` and runs an automated **end-to-end silent install → installed CLI verification → silent uninstall** smoke test. Pushing a `v*` tag automatically publishes a GitHub Release with `SightlineSetup.exe` and `SHA256SUMS.txt`.
 
@@ -123,40 +123,40 @@ Run `python -m scripts.verify` and then `python -m scripts.capture_all_previews`
 
 ### Guide mode crowded
 
-![Guide mode crowded](docs/previews/01_guide_mode_crowded_matte.png)
+![Guide mode crowded](docs/previews/01_guide_mode_crowded_studio.png)
 
 ### Dry run preview
 
-![Dry run preview](docs/previews/02_dry_run_preview_matte.png)
+![Dry run preview](docs/previews/02_dry_run_preview_studio.png)
 
 ### Drive mode active
 
-![Drive mode active](docs/previews/03_drive_mode_active_matte.png)
+![Drive mode active](docs/previews/03_drive_mode_active_studio.png)
 
 ### Safety confirm modal
 
-![Safety confirm modal](docs/previews/04_safety_confirm_modal_matte.png)
+![Safety confirm modal](docs/previews/04_safety_confirm_modal_studio.png)
 
 ### Settings model VRAM
 
-![Settings model VRAM](docs/previews/05_settings_model_vram_matte.png)
+![Settings model VRAM](docs/previews/05_settings_model_vram_studio.png)
 
 ### Settings voice hotkeys
 
-![Settings voice hotkeys](docs/previews/06_settings_voice_hotkeys_matte.png)
+![Settings voice hotkeys](docs/previews/06_settings_voice_hotkeys_studio.png)
 
 ### Onboarding doctor
 
-![Onboarding doctor](docs/previews/07_onboarding_doctor_matte.png)
+![Onboarding doctor](docs/previews/07_onboarding_doctor_studio.png)
 
 ### DPI scaling matrix
 
-![DPI scaling matrix](docs/previews/08_dpi_scaling_matrix_matte.png)
+![DPI scaling matrix](docs/previews/08_dpi_scaling_matrix_studio.png)
 
 ### Collision stress test
 
-![Collision stress test](docs/previews/09_collision_stress_test_matte.png)
+![Collision stress test](docs/previews/09_collision_stress_test_studio.png)
 
 ### Test results dashboard
 
-![Test results dashboard](docs/previews/10_test_results_dashboard_matte.png)
+![Test results dashboard](docs/previews/10_test_results_dashboard_studio.png)

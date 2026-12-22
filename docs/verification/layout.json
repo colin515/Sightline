@@ -1,34 +1,34 @@
 {
-  "min_theme_text_contrast": 6.42,
+  "min_theme_text_contrast": 6.15,
   "1": {
     "cards": 7,
     "intersections": 0,
     "clipped_cards": 0
   },
-  "01_guide_mode_crowded_matte.png": [
+  "01_guide_mode_crowded_studio.png": [
     1440,
     900,
-    206
+    169
   ],
   "2": {
     "cards": 1,
     "intersections": 0,
     "clipped_cards": 0
   },
-  "02_dry_run_preview_matte.png": [
+  "02_dry_run_preview_studio.png": [
     1440,
     900,
-    166
+    131
   ],
   "3": {
     "cards": 1,
     "intersections": 0,
     "clipped_cards": 0
   },
-  "03_drive_mode_active_matte.png": [
+  "03_drive_mode_active_studio.png": [
     1440,
     900,
-    161
+    129
   ],
   "modal_buttons": 2,
   "4": {
@@ -36,53 +36,53 @@
     "intersections": 0,
     "clipped_cards": 0
   },
-  "04_safety_confirm_modal_matte.png": [
+  "04_safety_confirm_modal_studio.png": [
     1440,
     900,
-    186
+    155
   ],
   "9": {
     "cards": 12,
     "intersections": 0,
     "clipped_cards": 0
   },
-  "09_collision_stress_test_matte.png": [
+  "09_collision_stress_test_studio.png": [
     1440,
     900,
-    166
+    155
   ],
   "dialog5": {
+    "checked_controls": 28,
+    "intersections": 0,
+    "clipped_labels": 0
+  },
+  "05_settings_model_vram_studio.png": [
+    880,
+    550,
+    123
+  ],
+  "dialog6": {
+    "checked_controls": 21,
+    "intersections": 0,
+    "clipped_labels": 0
+  },
+  "06_settings_voice_hotkeys_studio.png": [
+    880,
+    550,
+    111
+  ],
+  "General": {
+    "checked_controls": 14,
+    "intersections": 0,
+    "clipped_labels": 0
+  },
+  "Safety modes": {
     "checked_controls": 20,
     "intersections": 0,
     "clipped_labels": 0
   },
-  "05_settings_model_vram_matte.png": [
-    820,
-    510,
-    105
-  ],
-  "dialog6": {
-    "checked_controls": 12,
-    "intersections": 0,
-    "clipped_labels": 0
-  },
-  "06_settings_voice_hotkeys_matte.png": [
-    820,
-    510,
-    70
-  ],
-  "General": {
-    "checked_controls": 5,
-    "intersections": 0,
-    "clipped_labels": 0
-  },
-  "Safety Modes": {
-    "checked_controls": 11,
-    "intersections": 0,
-    "clipped_labels": 0
-  },
   "Diagnostics": {
-    "checked_controls": 5,
+    "checked_controls": 14,
     "intersections": 0,
     "clipped_labels": 0
   },
@@ -91,10 +91,10 @@
     "intersections": 0,
     "clipped_labels": 0
   },
-  "07_onboarding_doctor_matte.png": [
+  "07_onboarding_doctor_studio.png": [
     940,
-    620,
-    170
+    548,
+    97
   ],
   "dpi1": {
     "cards": 1,
@@ -116,14 +116,14 @@
     "intersections": 0,
     "clipped_cards": 0
   },
-  "08_dpi_scaling_matrix_matte.png": [
+  "08_dpi_scaling_matrix_studio.png": [
     2480,
     520,
-    128
+    129
   ],
-  "10_test_results_dashboard_matte.png": [
+  "10_test_results_dashboard_studio.png": [
     1100,
     590,
-    91
+    78
   ]
 }

@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 from xml.etree import ElementTree
 
 from PySide6.QtCore import QRect, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton
 
 from sightline import __version__
@@ -16,7 +16,7 @@ from sightline.config import SightlineConfig
 from sightline.models import MonitorInfo, Rect
 from sightline.overlay.overlay_app import SightlineOverlayWindow
 from sightline.ui.doctor import DiagnosticCheck, DoctorReport
-from sightline.ui.theme import ACCENTS, ALERT, BASE, INK, MONO, MUTED, PANEL
+from sightline.ui.theme import ACCENTS, ALERT, BASE, INK, MONO, MUTED, PANEL, SANS
 from sightline.ui.tray import OnboardingDoctorDialog, SettingsDialog
 
 app = QApplication([])
@@ -45,7 +45,7 @@ def canvas(w, h):
 
 
 def save(n, im):
-    path = out / f"{n:02}_{names[n - 1]}_matte.png"
+    path = out / f"{n:02}_{names[n - 1]}_studio.png"
     assert im.save(str(path))
     loaded = QImage(str(path))
     assert loaded.size() == im.size()
@@ -55,7 +55,7 @@ def save(n, im):
 
 
 def label(p, x, y, t, size=15, color=INK, bold=False, mono=False):
-    f = QFont(list(MONO)) if mono else QFont("Segoe UI")
+    f = QFont(list(MONO)) if mono else QFont(SANS)
     f.setPixelSize(size)
     f.setBold(bold)
     p.setFont(f)
@@ -89,7 +89,7 @@ def send(w, event, **data):
 
 def verify(w, targets, key):
     cards = []
-    fm = QFontMetrics(QFont("Segoe UI", 10))
+    fm = QFontMetrics(QFont(SANS, 11))
     for item in w.active_items:
         r = item.placed_card_rect
         if not r:
@@ -126,38 +126,61 @@ def scene(n):
         mode=mode,
         state="guide" if mode == "guide" else "acting",
         text={
-            1: "Explore your workspace",
+            1: "Explore files",
             2: "Preview only",
             3: "Opening the project",
             4: "Review action",
             9: "12 controls",
         }[n],
     )
-    panel(p, Rect(0, 0, 1440, 105), "#26354B", 0)
-    panel(p, Rect(16, 10, 260, 40), "#152032")
-    label(p, 34, 36, "Workspace    /    Files        ×")
-    label(p, 28, 83, "‹     ›     ↻", 22)
-    panel(p, Rect(140, 56, 1190, 36), "#142033", 17)
-    label(p, 168, 79, "workspace.local   /   projects   /   design", 14, MUTED)
-    label(p, 1360, 79, "• • •")
-    panel(p, Rect(0, 105, 242, 795), "#172233", 0)
-    label(p, 32, 163, "Northwind", 24, INK, True)
-    label(p, 32, 227, "WORKSPACE", 12, MUTED, True)
-    for i, t in enumerate(["Overview", "Projects", "Shared with me", "Favourites", "Archive", "Trash"]):
+    # A quiet desktop file list leaves space for the actual overlay and its controls.
+    paper, ink, secondary, rule = "#242426", "#FAFAFA", "#D5D5DA", "#414145"
+    p.fillRect(im.rect(), QColor(paper))
+    p.fillRect(0, 0, 252, 900, QColor("#19191B"))
+    p.fillRect(251, 0, 1, 900, QColor(rule))
+    panel(p, Rect(30, 31, 34, 34), ink, 10)
+    label(p, 39, 55, "N", 21, paper, True)
+    label(p, 76, 55, "Northwind", 20, ink, True)
+    label(p, 36, 136, "Workspace", 15, secondary, True)
+    for i, t in enumerate(["Overview", "Projects", "Shared", "Favorites", "Archive"]):
+        y = 183 + 52 * i
         if i == 1:
-            panel(p, Rect(18, 298, 206, 44), "#25405A")
-        label(p, 36, 274 + 52 * i, t, 16, INK if i == 1 else MUTED)
-    label(p, 30, 850, "Local workspace", 14, MUTED)
-    label(p, 302, 165, "Projects    /    Design", 25, INK, True)
-    label(p, 302, 201, "12 files   ·   Updated today", 15, MUTED)
-    search = Rect(895, 135, 304, 46)
-    panel(p, search)
-    label(p, 914, 164, "Search files", 16, MUTED)
-    panel(p, Rect(1220, 135, 160, 46), "#285776")
-    label(p, 1253, 164, "+ New file", 16)
-    panel(p, Rect(294, 242, 1092, 588))
-    for x, t in [(325, "NAME"), (882, "OWNER"), (1050, "MODIFIED"), (1240, "ACCESS")]:
-        label(p, x, 281, t, 12, MUTED, True)
+            panel(p, Rect(20, y - 29, 211, 46), "#333336", 12)
+        label(p, 71, y, t, 17, ink, i == 1)
+        p.setPen(QPen(QColor(secondary), 1.6))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        x = 37
+        if i == 0:
+            for dx in (0, 10):
+                for dy in (0, 10):
+                    p.drawRoundedRect(x + dx, y - 14 + dy, 7, 7, 2, 2)
+        elif i == 1:
+            p.drawRoundedRect(x, y - 11, 19, 13, 3, 3)
+            p.drawLine(x + 2, y - 14, x + 8, y - 14)
+        elif i == 2:
+            p.drawEllipse(x + 5, y - 15, 8, 8)
+            p.drawArc(x, y - 3, 18, 12, 0, 180 * 16)
+        elif i == 3:
+            label(p, 35, y + 1, "☆", 23, secondary)
+        else:
+            p.drawRoundedRect(x, y - 13, 18, 15, 2, 2)
+            p.drawLine(x, y - 9, x + 18, y - 9)
+            p.drawLine(x + 7, y - 5, x + 11, y - 5)
+    label(p, 36, 841, "Local files", 15, secondary)
+    label(p, 326, 58, "Projects    /    Design", 16, secondary)
+    label(p, 326, 167, "Design", 36, ink, True)
+    label(p, 327, 203, "7 files", 16, secondary)
+    search = Rect(906, 135, 298, 46)
+    panel(p, search, "#343437", 23)
+    p.setPen(QPen(QColor(secondary), 1.8))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawEllipse(925, 150, 13, 13)
+    p.drawLine(936, 161, 941, 166)
+    label(p, 954, 164, "Search files", 16, secondary)
+    panel(p, Rect(1220, 135, 140, 46), ink, 23)
+    label(p, 1246, 164, "+   New file", 17, paper)
+    for x, t in [(332, "Name"), (870, "Owner"), (1080, "Modified")]:
+        label(p, x, 281, t, 15, secondary)
     rows = [
         "Project brief",
         "Research notes",
@@ -170,14 +193,16 @@ def scene(n):
     targets = []
     for i, t in enumerate(rows):
         y = 302 + 73 * i
-        p.fillRect(312, y, 1056, 1, QColor("#36465C"))
-        panel(p, Rect(324, y + 18, 36, 36), ["#285776", "#524571", "#27554D"][i % 3])
-        label(p, 335, y + 42, ["D", "N", "F"][i % 3], 16)
-        label(p, 380, y + 42, t, 16)
-        label(p, 882, y + 42, ["Alex", "Jordan", "Morgan"][i % 3], 15, MUTED)
-        label(p, 1050, y + 42, ["Today", "Yesterday", "Mon"][i % 3], 15, MUTED)
-        label(p, 1240, y + 42, "Team", 15, MUTED)
-        label(p, 1332, y + 42, "•••", 15)
+        p.fillRect(324, y, 1036, 1, QColor(rule))
+        p.setPen(QPen(QColor(secondary), 1.6))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(335, y + 25, 18, 22, 3, 3)
+        for offset, length in ((32, 9), (37, 9), (42, 5)):
+            p.drawLine(340, y + offset, 340 + length, y + offset)
+        label(p, 369, y + 42, t, 17, ink)
+        label(p, 870, y + 42, ["Alex", "Jordan", "Morgan"][i % 3], 16, secondary)
+        label(p, 1080, y + 42, ["Today", "Yesterday", "Monday"][i % 3], 16, secondary)
+        label(p, 1332, y + 42, "•••", 14, secondary)
     if n == 1:
         targets = [Rect(318, 316 + i * 73, 258, 44) for i in range(7)]
         notes = [
@@ -190,8 +215,8 @@ def scene(n):
             "Confirm readiness",
         ]
     elif n == 9:
-        panel(p, Rect(294, 242, 1092, 588), "#142034", 12)
-        label(p, 338, 292, "Quick actions", 21, INK, True)
+        panel(p, Rect(294, 242, 1092, 588), paper, 0)
+        label(p, 338, 292, "Quick actions", 21, ink, True)
         targets = [Rect(594 + i % 2 * 280, 338 + i // 2 * 76, 200, 44) for i in range(12)]
         notes = [
             "Create a copy",
@@ -225,8 +250,8 @@ def scene(n):
             ],
             strict=True,
         ):
-            panel(p, r, "#304460")
-            label(p, r.x + 20, r.y + 28, t, 16)
+            panel(p, r, "#303033")
+            label(p, r.x + 20, r.y + 28, t, 16, ink)
     if n in (1, 9):
         for i, (r, note) in enumerate(zip(targets, notes, strict=True)):
             send(w, "draw", kind="highlight", rect=r.to_dict(), color=accent)
@@ -291,6 +316,7 @@ demo = DoctorReport(
 def check_controls(d, key):
     d.show()
     app.processEvents()
+    d.layout().activate()
     rects = []
     for obj in d.findChildren(QPushButton) + d.findChildren(QLineEdit) + d.findChildren(QLabel):
         if obj.isVisible():
@@ -321,13 +347,18 @@ with (
     ),
 ):
     dlg = SettingsDialog(cfg)
-    dlg.tabs.setCurrentIndex(1)
+    navigation = dlg.findChildren(QPushButton, "nav")
+    assert len(navigation) == dlg.tabs.count()
+    navigation[1].click()
+    assert dlg.tabs.currentIndex() == 1
     dlg.refresh_vram_status()
     grab(dlg, 5)
-    dlg.tabs.setCurrentIndex(2)
+    navigation[2].click()
+    assert dlg.tabs.currentIndex() == 2
     grab(dlg, 6)
     for index in (0, 3, 4):
-        dlg.tabs.setCurrentIndex(index)
+        navigation[index].click()
+        assert dlg.tabs.currentIndex() == index
         check_controls(dlg, dlg.tabs.tabText(index))
     dlg.close()
     doc = OnboardingDoctorDialog(cfg)
@@ -373,7 +404,7 @@ for i, scale in enumerate((1, 1.25, 1.5, 2)):
     sample.setDevicePixelRatio(scale)
     painter = QPainter(sample)
     painter.translate(origin / scale - 1280, 126 / scale - 720)
-    panel(painter, Rect(1230, 700, 100, 40), "#275272")
+    panel(painter, Rect(1230, 700, 100, 40), "#343437")
     label(painter, 1258, 725, "Open", 16)
     w.render_overlay(painter, 1.7)
     painter.end()
@@ -394,7 +425,7 @@ cov = float(ElementTree.parse(logs / "coverage.xml").getroot().attrib["line-rate
 im = canvas(1100, 590)
 p = QPainter(im)
 p.setRenderHint(QPainter.RenderHint.Antialiasing)
-label(p, 48, 66, "Sightline   /   Verification", 30, INK, True)
+label(p, 48, 66, "Verification", 30, INK, True)
 label(
     p,
     48,
@@ -405,7 +436,7 @@ label(
 )
 for i, k in enumerate(("pytest", "ruff", "mypy", "router")):
     y = 148 + i * 102
-    panel(p, Rect(46, y, 1008, 88))
+    p.fillRect(48, y, 1004, 1, QColor("#363639"))
     good = not r[k]["exit"] if i < 3 else r[k]["p99_ms"] < 2
     label(p, 70, y + 52, "PASS" if good else "FAIL", 15, ACCENTS["drive"] if good else ALERT, True)
     label(p, 172, y + 52, k.title(), 18, INK, True)
