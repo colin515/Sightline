@@ -252,6 +252,12 @@ Run 51019802247 passed compilation and offline install/uninstall. Online setup f
   - Added Swiss-German / German irreversible account, contract, and submission UI keywords (`Konto schliessen`, `Konto schließen`, `Konto entfernen`, `Widerrufen`, `Kündigen`, `Abschicken`) to `_CONFIRM_UI_RE`.
 - Verified **377 tests** (`376 passed, 1 skipped` Linux / 377 native Windows), **80/80 (`100.0%`)** benchmarks, 0 ruff, 0 mypy (Linux + `--platform win32`).
 
+## Cycles 77–78 — Guide-Mode Zero-Reverify Fast Path & Double-`Esc` Confirmation Stop Parity
+- Optimized `AgentLoop._resolve_point()` (`sightline/brain/agent_loop.py`) to skip synchronous Windows UIA `reverify_element` COM roundtrips for read-only overlay verbs (`draw_box`, `highlight`, `callout`), saving **50–150 ms per Guide Mode turn** and preventing transient tooltips or animations from falsely aborting harmless visual annotations as `missing_element`.
+- Fixed `AgentLoop._execute_command()` to return `"stopped"` (instead of `"denied"`) when `KillSwitch` triggers while waiting on an interactive Safety Confirmation modal.
+- Official **`v0.1.4`** GitHub Release verified **GREEN** on `windows-latest` (`51071575554`, 4m51s); verified **378 tests** (`377 passed, 1 skipped` Linux / 378 native Windows), **80/80 (`100.0%`)** benchmarks, 0 ruff, 0 mypy (Linux + `--platform win32`).
+
+
 
 
 

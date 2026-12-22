@@ -289,6 +289,7 @@ class AgentLoop:
         snapshot: UISnapshot,
         frame: ScreenFrame | None,
         id_snapshot: UISnapshot | None = None,
+        reverify: bool = True,
     ) -> tuple[tuple[int, int] | None, UIElement | None, bool]:
         """Resolve `#id` (with live pre-click re-verification) or norm1000/pixel coordinates.
 
@@ -301,6 +302,8 @@ class AgentLoop:
             el = lookup_snap.by_id(int(el_id))
             if el is None:
                 return (None, None, False)
+            if not reverify:
+                return (el.rect.center, el, False)
             refreshed = self.uia.reverify_element(el)
             if refreshed is None:
                 return (None, None, True)
@@ -352,7 +355,7 @@ class AgentLoop:
     ) -> tuple[str, tuple[int, int] | None, UIElement | None]:
         """Execute a single validated ActionCommand through SafetyGate, returning (status, target_pt, target_el)."""
         target_pt, target_el, is_stale = self._resolve_point(
-            cmd, snapshot, frame, id_snapshot=id_snapshot
+            cmd, snapshot, frame, id_snapshot=id_snapshot, reverify=cmd.is_mutating
         )
 
         if is_stale and cmd.is_mutating:
@@ -375,7 +378,9 @@ class AgentLoop:
                 reason=verdict.reason,
                 timeout_s=self.config.safety.confirm_timeout_s,
             )
-            if not approved or self.kill_switch.is_triggered:
+            if self.kill_switch.is_triggered:
+                return ("stopped", target_pt, target_el)
+            if not approved:
                 return (f"denied:User declined ({verdict.reason})", target_pt, target_el)
 
             if target_el is not None and self.uia.reverify_element(target_el) != target_el:

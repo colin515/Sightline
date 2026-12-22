@@ -413,5 +413,46 @@ async def test_agent_loop_auto_selects_secondary_monitor_for_foreground_window()
     assert captured_indices and all(i == 1 for i in captured_indices)
 
 
+@pytest.mark.asyncio
+async def test_guide_mode_skips_redundant_uia_reverify_and_double_esc_in_confirm_stops() -> None:
+    # 1. Guide mode draw_box/callout must NOT call reverify_element or fail if reverify returns None
+    desk = SimulatedDesktop(widgets=[SimWidget(1, "button", "Settings", Rect(120, 120, 140, 44))])
+    reverify_calls = {"count": 0}
+
+    def _strict_reverify(_el):
+        reverify_calls["count"] += 1
+        return None
+
+    desk.reverify_element = _strict_reverify  # type: ignore[method-assign]
+    overlay = NullOverlayBridge()
+    llm = ScriptedLLMClient(['draw_box #1 "Settings" cyan\ncallout #1 "Click here"\ndone "Shown"\n'])
+    agent = AgentLoop(SightlineConfig(telemetry_enabled=False), llm, desk, desk, desk, overlay)
+    res = await agent.run("Show Settings", mode=OperationMode.GUIDE)
+    assert res.status == "done"
+    assert reverify_calls["count"] == 0
+    assert any(ev["type"] == "draw_box" for ev in overlay.events)
+    assert any(ev["type"] == "callout" for ev in overlay.events)
+
+    # 2. Double-Esc triggered during confirmation modal returns status="stopped" (not "denied")
+    desk2 = SimulatedDesktop(widgets=[SimWidget(1, "button", "Delete Account", Rect(120, 120, 180, 44))])
+
+    class _KillDuringConfirm(NullOverlayBridge):
+        def __init__(self, ks) -> None:
+            super().__init__(auto_confirm=False)
+            self._ks = ks
+
+        async def request_confirmation(self, title, action_summary, reason, timeout_s=45.0) -> bool:
+            self._ks.trigger("Double-Esc during confirm")
+            return False
+
+    llm2 = ScriptedLLMClient(["click #1\n"])
+    agent2 = AgentLoop(SightlineConfig(telemetry_enabled=False), llm2, desk2, desk2, desk2, NullOverlayBridge())
+    agent2.overlay = _KillDuringConfirm(agent2.kill_switch)
+    res2 = await agent2.run("Delete my account", mode=OperationMode.DRIVE)
+    assert res2.status == "stopped"
+    assert "Double-Esc" in res2.summary
+
+
+
 
 
