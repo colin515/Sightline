@@ -80,10 +80,23 @@ def _launch_desktop_app(config: SightlineConfig) -> int:
     overlay.show()
 
     def _sync_screens(*_args: object) -> None:
-        overlay._monitors=[m.rect for m in list_monitors()]
+        overlay._monitors = [m.rect for m in list_monitors()]
         overlay.update_virtual_rect(get_virtual_screen_rect())
 
-    app.screenAdded.connect(_sync_screens)
+    def _watch_screen(screen: object) -> None:
+        if hasattr(screen, "geometryChanged"):
+            screen.geometryChanged.connect(_sync_screens)
+        if hasattr(screen, "logicalDotsPerInchChanged"):
+            screen.logicalDotsPerInchChanged.connect(_sync_screens)
+
+    for scr in app.screens():
+        _watch_screen(scr)
+
+    def _on_screen_added(screen: object) -> None:
+        _watch_screen(screen)
+        _sync_screens()
+
+    app.screenAdded.connect(_on_screen_added)
     app.screenRemoved.connect(_sync_screens)
     app.primaryScreenChanged.connect(_sync_screens)
 

@@ -83,11 +83,26 @@ class OllamaClient:
         self.auto_restart = auto_restart
         self.last_stats = StreamStats()
         self._client: httpx.AsyncClient | None = None
+        self._client_base_url: str | None = None
         self._restart_lock: asyncio.Lock | None = None
 
     def _get_client(self) -> httpx.AsyncClient:
         if not is_local_endpoint(self.config.base_url):
             raise OllamaError("Only a local Ollama endpoint is allowed")
+        desired_base = self.config.base_url.rstrip("/")
+        if (
+            self._client is not None
+            and not self._client.is_closed
+            and self._client_base_url is not None
+            and self._client_base_url != desired_base
+        ):
+            stale = self._client
+            self._client = None
+            self._client_base_url = None
+            try:
+                asyncio.get_running_loop().create_task(stale.aclose())
+            except RuntimeError:
+                pass
         if self._client is None or self._client.is_closed:
             timeout = httpx.Timeout(
                 connect=self.config.connect_timeout_s,
@@ -96,16 +111,18 @@ class OllamaClient:
                 pool=10.0,
             )
             self._client = httpx.AsyncClient(
-                base_url=self.config.base_url.rstrip("/"),
+                base_url=desired_base,
                 timeout=timeout,
                 trust_env=False,
             )
+            self._client_base_url = desired_base
         return self._client
 
     async def aclose(self) -> None:
         if self._client is not None and not self._client.is_closed:
             await self._client.aclose()
             self._client = None
+            self._client_base_url = None
 
     async def try_restart_ollama(self, wait_s: float = 8.0) -> bool:
         """Attempt to restart local `ollama serve` with 8 GB VRAM env vars if Ollama crashed mid-session."""

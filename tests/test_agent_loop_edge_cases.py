@@ -368,4 +368,50 @@ async def test_agent_loop_instant_path_handles_uipi_focus_not_found_and_stopped(
     assert "Double-Esc" in res_stop.summary
 
 
+@pytest.mark.asyncio
+async def test_agent_loop_auto_selects_secondary_monitor_for_foreground_window() -> None:
+    """When foreground UIA elements live on Monitor 1 (left negative x), capture Monitor 1 automatically."""
+    from sightline.models import MonitorInfo
+
+    mon0 = MonitorInfo(0, "Primary", Rect(0, 0, 2560, 1440), is_primary=True)
+    mon1 = MonitorInfo(1, "Left", Rect(-1920, 0, 1920, 1080), is_primary=False)
+
+    clicked: list[str] = []
+    desk = SimulatedDesktop(
+        widgets=[
+            SimWidget(
+                1,
+                "button",
+                "Play",
+                Rect(-1200, 300, 140, 44),
+                on_click=lambda _d: clicked.append("play"),
+            )
+        ]
+    )
+    desk.monitor = mon1
+    captured_indices: list[int] = []
+    orig_capture = desk.capture
+
+    def _multi_mon_list() -> list[MonitorInfo]:
+        return [mon0, mon1]
+
+    def _multi_mon_capture(monitor_index: int = 0, password_rects=None):
+        captured_indices.append(monitor_index)
+        desk.monitor = [mon0, mon1][monitor_index]
+        return orig_capture(monitor_index=0, password_rects=password_rects)
+
+    desk.list_monitors = _multi_mon_list  # type: ignore[method-assign]
+    desk.capture = _multi_mon_capture  # type: ignore[method-assign]
+
+    llm = ScriptedLLMClient(['click #1\ndone "Played on left monitor"\n'])
+    agent = AgentLoop(
+        SightlineConfig(telemetry_enabled=False), llm, desk, desk, desk, NullOverlayBridge()
+    )
+    res = await agent.run("Click Play", mode=OperationMode.DRIVE)
+    assert res.status == "done"
+    assert clicked == ["play"]
+    assert captured_indices and all(i == 1 for i in captured_indices)
+
+
+
 

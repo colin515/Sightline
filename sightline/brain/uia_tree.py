@@ -343,7 +343,7 @@ class WindowsUIAProvider:
                             continue
                         role = _control_type_to_role(getattr(ctrl, "ControlTypeName", ""))
                         cur_layer = layer
-                        if role == "menu":
+                        if role in ("menu", "menuitem"):
                             cur_layer = "menu"
                         elif role in ("dialog", "window") and depth > 0:
                             cur_layer = "dialog"

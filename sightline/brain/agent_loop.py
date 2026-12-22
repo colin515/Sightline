@@ -566,6 +566,33 @@ class AgentLoop:
 
         return ("unknown_verb", None, None)
 
+    def _resolve_active_monitor_index(self, uia: UISnapshot, default_index: int) -> int:
+        """Pick the display hosting the foreground UIA elements on multi-monitor setups."""
+        if default_index != 0 or not uia.elements:
+            return default_index
+        try:
+            monitors = self.capturer.list_monitors()
+        except Exception:
+            return default_index
+        if len(monitors) <= 1:
+            return default_index
+
+        if uia.focused_element_id is not None:
+            foc = uia.by_id(uia.focused_element_id)
+            if foc is not None:
+                for idx, mon in enumerate(monitors):
+                    if mon.rect.contains(foc.rect.center_x, foc.rect.center_y):
+                        return idx
+
+        counts = [0] * len(monitors)
+        for el in uia.elements:
+            for idx, mon in enumerate(monitors):
+                if mon.rect.contains(el.rect.center_x, el.rect.center_y):
+                    counts[idx] += 1
+                    break
+        best = max(range(len(monitors)), key=lambda i: counts[i])
+        return best if counts[best] > 0 else default_index
+
     def _write_telemetry(self, goal: str, result: TaskResult) -> None:
         if not self.config.telemetry_enabled:
             return
@@ -727,9 +754,10 @@ class AgentLoop:
                 uia_before = self.uia.snapshot()
                 uia_ms = (time.perf_counter() - t_uia) * 1000.0
 
+            active_monitor_index = self._resolve_active_monitor_index(uia_before, monitor_index)
             t_cap = time.perf_counter()
             frame_before = self.capturer.capture(
-                monitor_index=monitor_index,
+                monitor_index=active_monitor_index,
                 password_rects=uia_before.password_rects(),
             )
             cap_ms = (time.perf_counter() - t_cap) * 1000.0
@@ -870,7 +898,7 @@ class AgentLoop:
                             await asyncio.sleep(0.06)
                             uia_after = self.uia.snapshot()
                             frame_after = self.capturer.capture(
-                                monitor_index=monitor_index,
+                                monitor_index=active_monitor_index,
                                 password_rects=uia_after.password_rects(),
                             )
                             v_res = self.verifier.verify(
@@ -963,7 +991,7 @@ class AgentLoop:
                                 await asyncio.sleep(0.06)
                                 uia_after = self.uia.snapshot()
                                 frame_after = self.capturer.capture(
-                                    monitor_index=monitor_index,
+                                    monitor_index=active_monitor_index,
                                     password_rects=uia_after.password_rects(),
                                 )
                                 v_res = self.verifier.verify(

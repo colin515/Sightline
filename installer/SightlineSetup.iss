@@ -28,6 +28,7 @@ Compression=lzma2/normal
 SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
+AppMutex=Local\Sightline_SingleInstance_Mutex
 LicenseFile=..\LICENSE
 
 [Languages]

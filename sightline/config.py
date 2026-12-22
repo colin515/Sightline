@@ -121,11 +121,20 @@ class SightlineConfig(BaseModel):
         self.voice.models_dir.mkdir(parents=True, exist_ok=True)
 
     def save(self, path: Path | None = None) -> Path:
+        import uuid
+
         target = path or self.config_path
         target.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = target.with_suffix(target.suffix + ".tmp")
-        tmp_path.write_text(self.model_dump_json(indent=2), encoding="utf-8")
-        os.replace(tmp_path, target)
+        tmp_path = target.parent / f".{target.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
+        try:
+            tmp_path.write_text(self.model_dump_json(indent=2), encoding="utf-8")
+            os.replace(tmp_path, target)
+        except Exception:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
         return target
 
     @classmethod

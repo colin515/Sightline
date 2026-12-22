@@ -218,6 +218,15 @@ Run 51019802247 passed compilation and offline install/uninstall. Online setup f
 - Guarded `SettingsDialog._copy()` against active asyncio loops and null clipboards, and stopped `_state_timer` cleanly in `SightlineTrayApp._quit()`.
 - Verified **367 tests** (`366 passed, 1 skipped` Linux / 367 native Windows), 0 ruff, 0 mypy (Linux + `--platform win32`).
 
+## Cycles 65–68 — Multi-Monitor Foreground Auto-Capture, Live DPI/URL Sync & Concurrency-Safe Config Save
+- Wired per-screen `QScreen.geometryChanged` and `QScreen.logicalDotsPerInchChanged` signals (for both existing and hot-plugged monitors) in `sightline/cli.py`, so changing Windows display scaling (100% → 125%–200%) or screen resolution immediately updates `overlay._monitors` and physical overlay geometry without restarting Sightline.
+- Updated `OllamaClient._get_client()` (`sightline/brain/ollama_client.py`) to detect `config.base_url` edits saved via `SettingsDialog`, asynchronously close the stale owned `httpx.AsyncClient`, and build a fresh loopback client immediately (without disturbing externally injected test transports).
+- Added `_resolve_active_monitor_index()` in `sightline/brain/agent_loop.py` so multi-monitor users focusing an app on a secondary or negative-coordinate display automatically capture, ground, and verify against that exact monitor.
+- Made `SightlineConfig.save()` (`sightline/config.py`) concurrency-safe on Windows using unique PID+UUID temp files with error cleanup, and promoted standalone Chromium/Electron `menuitem` controls to `layer="menu"` in `sightline/brain/uia_tree.py`.
+- Official **`v0.1.3`** GitHub Release verified **GREEN** on `windows-latest` (`51067787109`, 5m35s); logged `DEC-021`; verified **369 tests** (`368 passed, 1 skipped` Linux / 369 native Windows), 0 ruff, 0 mypy (Linux + `--platform win32`).
+
+
+
 
 
 

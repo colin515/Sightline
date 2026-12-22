@@ -258,3 +258,32 @@ async def test_ollama_stream_token_count_bool_rejected_and_null_accepted() -> No
         client_bad._client = http
         with pytest.raises(OllamaError, match="Invalid Ollama token count"):
             _ = [d async for d in client_bad.stream_chat("sys", "usr")]
+
+
+@pytest.mark.asyncio
+async def test_ollama_client_rebuilds_when_base_url_changes_at_runtime() -> None:
+    srv1 = _MockOllamaServer()
+    srv2 = _MockOllamaServer()
+    url1 = await srv1.start()
+    url2 = await srv2.start()
+    cfg = OllamaConfig(base_url=url1, model="qwen3.5:9b")
+    client = OllamaClient(cfg)
+    try:
+        h1 = await client.health()
+        assert h1["reachable"] is True
+        first_http = client._client
+        assert first_http is not None
+
+        # Simulate user changing Ollama URL in SettingsDialog and saving
+        cfg.base_url = url2
+        h2 = await client.health()
+        assert h2["reachable"] is True
+        assert client._client is not first_http
+        assert str(client._client.base_url).rstrip("/") == url2.rstrip("/")  # type: ignore[union-attr]
+        await asyncio.sleep(0.02)
+        assert first_http.is_closed
+    finally:
+        await client.aclose()
+        await srv1.stop()
+        await srv2.stop()
+
