@@ -64,6 +64,41 @@ class SpatialRepeatDetector:
         return (False, "")
 
 
+def _resolve_target_after(
+    uia_after: UISnapshot,
+    target_element_before: UIElement | None,
+    target_id: int | None,
+) -> UIElement | None:
+    """Find the post-action UIElement corresponding to the pre-action typing target.
+
+    Immune to mid-turn focus-first UIA renumbering (e.g., clicking `#2` Search
+    renumbers it to `#1` in ``uia_after`` while another element moves into `#2`).
+    """
+    if target_element_before is not None:
+        if target_element_before.runtime_id:
+            for el in uia_after.elements:
+                if el.runtime_id == target_element_before.runtime_id and (
+                    not target_element_before.window_handle
+                    or not el.window_handle
+                    or el.window_handle == target_element_before.window_handle
+                ):
+                    return el
+        for el in uia_after.elements:
+            if (
+                el.role == target_element_before.role
+                and el.name == target_element_before.name
+                and el.rect == target_element_before.rect
+            ):
+                return el
+    if target_id is not None:
+        by_id = uia_after.by_id(int(target_id))
+        if by_id is not None:
+            return by_id
+    if uia_after.focused_element_id is not None:
+        return uia_after.by_id(uia_after.focused_element_id)
+    return None
+
+
 class DiffVerifier:
     """Verifies whether every mutating action produced a real UI/visual effect.
 
@@ -139,11 +174,11 @@ class DiffVerifier:
             target_id = command.args.get("target_id")
 
             # Check if typed text actually appeared in the target or focused input element
-            matched_el_after: UIElement | None = None
-            if target_id is not None:
-                matched_el_after = uia_after.by_id(int(target_id))
-            if matched_el_after is None and uia_after.focused_element_id is not None:
-                matched_el_after = uia_after.by_id(uia_after.focused_element_id)
+            matched_el_after = _resolve_target_after(
+                uia_after,
+                target_element_before,
+                int(target_id) if target_id is not None else None,
+            )
 
             text_in_field = bool(
                 matched_el_after

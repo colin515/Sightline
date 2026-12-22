@@ -86,3 +86,7 @@ Load the Windows PowerShell inbox modules explicitly. Keep Authenticode validati
 
 ## DEC-019 • Worker-Thread COM, Background Identity & ShellExecuteW App Paths
 Wrap `Win32InputDriver.background_invoke` and `background_set_value` in `UIAutomationInitializerInThread()` so COM/UIA calls from the `sightline-brain` daemon thread never fail with `CoInitialize has not been called`, and re-verify `element.runtime_id` before invoking or mutating values. In `focus_window`, prefer `os.startfile` (`ShellExecuteW`) for known app launches so Windows App Paths (`chrome.exe`, `msedge.exe`, `firefox.exe`, `winword.exe`, `excel.exe`, `outlook.exe`) and URI schemes (`ms-settings:`) resolve cleanly without `cmd.exe` flashes.
+
+## DEC-020 • Focus-Renumbering-Immune DiffVerifier, Authenticated IPC Handshake & `done` Anti-Phishing
+Match post-action typing targets in `DiffVerifier` by `(runtime_id, window_handle)` and `(role, name, rect)` before falling back to `#id`, so clicking `#2` (re-sorting it to `#1` in `uia_after`) still verifies text entry and detects unsubmitted search fields accurately. Require an authenticated `ipc.hello` / `ipc.hello_ack` handshake before adding TCP sockets to `OverlayIPCServer._writers` (blocking unauthenticated local eavesdropping on broadcasts), clear `_writer` on server disconnect so `is_connected` flips immediately, and synchronously enqueue `overlay.confirm_cancel` when `request_confirmation()` is cancelled. Extend `asks_for_secret()` anti-phishing enforcement to the `done` verb as well as `ask` and overlay labels.
+

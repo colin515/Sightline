@@ -186,3 +186,14 @@ Run 51019802247 passed compilation and offline install/uninstall. Online setup f
 - Upgraded `Win32InputDriver.focus_window()` app launch fallback to prefer `os.startfile` (`ShellExecuteW`) so Windows App Paths (`chrome.exe`, `msedge.exe`, `firefox.exe`, `winword.exe`, `excel.exe`, `outlook.exe`) and URI schemes (`ms-settings:`) resolve cleanly with zero console flash.
 - Fixed a subtle multi-action `#id` renumbering bug in `sightline/brain/agent_loop.py`: pinned `prompt_uia` per turn (`id_snapshot=prompt_uia`) so when command #1 focuses an input box and focus-first UIA sorting renumbers `#2` → `#1`, subsequent commands like `type "..." target=#2` in the same turn still target the exact prompt element (verified live via `reverify_element`) while `SafetyGate` and `DiffVerifier` continue reading the live updated snapshot!
 - Logged `DEC-019` in `DECISIONS.md`; verified **357 tests** (`356 passed, 1 skipped` Linux / 357 native Windows), **80%+ Linux / ~90% Windows coverage**, 0 ruff, 0 mypy (Linux + `--platform win32`).
+
+## Cycles 57–58 — Focus-Renumbering-Immune `DiffVerifier`, Authenticated IPC Handshake & `done` Anti-Phishing
+- Added `_resolve_target_after()` in `sightline/brain/diff_verifier.py` matching post-action typing targets by `(runtime_id, window_handle)` and `(role, name, rect)` before `#id` fallback — keeping `DiffVerifier` 100% immune to focus-first UIA renumbering (`#2` → `#1`) while keeping **`diff_verifier.py` at 100% coverage (88/88)**.
+- Hardened `sightline/overlay/protocol.py`:
+  - Required an authenticated `ipc.hello` → `ipc.hello_ack` handshake before adding any TCP socket to `OverlayIPCServer._writers`, preventing unauthenticated local processes from eavesdropping on `broadcast()` messages (`confirm.response`, `control.stop`, `control.mode`).
+  - Added `asyncio.CancelledError` cleanup in `OverlayIPCClient.request_confirmation()` to pop leaked `_pending_confirms` entries and synchronously enqueue `overlay.confirm_cancel` (bringing `OverlayIPCClient` to full parity with `QtDirectOverlayBridge`).
+  - Closed/cleared `_writer` in `OverlayIPCClient._read_loop` `finally:` so `client.is_connected` flips to `False` immediately upon clean server disconnect.
+- Closed a prompt-injection phishing gap in `sightline/brain/parser.py`: extended `asks_for_secret()` (with homoglyph folding + EN/DE/CH rules) to the `done` verb in addition to `ask`, `callout`, `draw_box`, `highlight`, and `draw_arrow`.
+- Populated `stats.total_ms` on `ConnectError`/`ConnectTimeout` failures in `sightline/brain/ollama_client.py`.
+- Logged `DEC-020` in `DECISIONS.md`; verified **359 tests** (`358 passed, 1 skipped` Linux / 359 native Windows), **81%+ Linux / ~90% Windows coverage**, 0 ruff, 0 mypy (Linux + `--platform win32`).
+

@@ -292,6 +292,7 @@ class OllamaClient:
             except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
                 if attempt == 0 and not yielded_any and await self.try_restart_ollama():
                     continue
+                stats.total_ms = (time.perf_counter() - t0) * 1000.0
                 raise OllamaError(
                     f"Cannot reach local Ollama at {self.config.base_url}: {exc}"
                 ) from exc

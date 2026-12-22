@@ -253,8 +253,11 @@ def parse_line(
             if len(tokens) == 1
             else " ".join(_unquote(t) for t in tokens)
         ) if tokens else ""
-        if verb == "ask" and asks_for_secret(text):
-            return ParseError(raw_line=raw, reason="Refused: cannot ask user for password or secret code")
+        if text and asks_for_secret(text):
+            return ParseError(
+                raw_line=raw,
+                reason=f"Refused: {verb} message cannot ask user for password or secret code",
+            )
         return ActionCommand(verb=verb, args={"text": text}, raw_line=line)
 
     if verb == "focus":

@@ -38,6 +38,7 @@ class OverlayIPCServer:
         self._on_message = on_message
         self._server: asyncio.AbstractServer | None = None
         self._writers: set[asyncio.StreamWriter] = set()
+        self._all_writers: set[asyncio.StreamWriter] = set()
         self.bound_port: int = port
 
     async def start(self) -> int:
@@ -50,13 +51,14 @@ class OverlayIPCServer:
         return self.bound_port
 
     async def stop(self) -> None:
-        for w in list(self._writers):
+        for w in list(self._all_writers | self._writers):
             try:
                 w.close()
                 await w.wait_closed()
             except Exception:
                 logging.getLogger(__name__).debug("IPC transport cleanup failed", exc_info=True)
         self._writers.clear()
+        self._all_writers.clear()
         if self._server is not None:
             self._server.close()
             await self._server.wait_closed()
@@ -77,7 +79,7 @@ class OverlayIPCServer:
     async def _handle_client(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
-        self._writers.add(writer)
+        self._all_writers.add(writer)
         try:
             while True:
                 line = await reader.readline()
@@ -92,6 +94,14 @@ class OverlayIPCServer:
                 tok = payload.get("token")
                 if not isinstance(tok, str) or not secrets.compare_digest(tok, self.auth_token):
                     logger.warning("Rejected overlay IPC message with invalid token")
+                    if payload.get("type") == "ipc.hello":
+                        writer.write(b'{"type":"ipc.auth_error"}\n')
+                        await writer.drain()
+                    continue
+                self._writers.add(writer)
+                if payload.get("type") == "ipc.hello":
+                    writer.write(b'{"type":"ipc.hello_ack"}\n')
+                    await writer.drain()
                     continue
                 res = self._on_message(payload)
                 if asyncio.iscoroutine(res):
@@ -102,6 +112,7 @@ class OverlayIPCServer:
             logger.debug("Overlay IPC client disconnected", exc_info=True)
         finally:
             self._writers.discard(writer)
+            self._all_writers.discard(writer)
             try:
                 writer.close()
                 await writer.wait_closed()
@@ -138,10 +149,25 @@ class OverlayIPCClient:
 
     async def connect(self, timeout: float = 3.0) -> bool:
         try:
-            self._reader, self._writer = await asyncio.wait_for(
+            reader, writer = await asyncio.wait_for(
                 asyncio.open_connection(self.host, self.port, limit=MAX_IPC_LINE_BYTES),
                 timeout=timeout,
             )
+            hello = {"token": self.auth_token, "type": "ipc.hello", "data": {}}
+            writer.write((json.dumps(hello, ensure_ascii=False) + "\n").encode("utf-8"))
+            await asyncio.wait_for(writer.drain(), timeout=timeout)
+            ack_line = await asyncio.wait_for(reader.readline(), timeout=timeout)
+            ack = json.loads(ack_line.decode("utf-8")) if ack_line else {}
+            if not isinstance(ack, dict) or ack.get("type") != "ipc.hello_ack":
+                logger.warning("Overlay IPC authentication handshake rejected (%s:%s)", self.host, self.port)
+                writer.close()
+                try:
+                    await writer.wait_closed()
+                except Exception:
+                    pass
+                return False
+            self._reader = reader
+            self._writer = writer
             self._read_task = asyncio.create_task(self._read_loop())
             return True
         except Exception as exc:
@@ -219,6 +245,13 @@ class OverlayIPCClient:
         except Exception:
             logger.debug("Overlay IPC read loop ended", exc_info=True)
         finally:
+            writer = self._writer
+            self._writer = None
+            if writer is not None and not writer.is_closing():
+                try:
+                    writer.close()
+                except Exception:
+                    logging.getLogger(__name__).debug("IPC transport cleanup failed", exc_info=True)
             # Fail-safe: immediately deny any in-flight confirmation if overlay disconnects
             self._fail_pending_confirms()
 
@@ -367,3 +400,18 @@ class OverlayIPCClient:
             self._pending_confirms.pop(req_id, None)
             await self._send("overlay.confirm_cancel", {"request_id": req_id, "reason": "Timed out"})
             return False
+        except asyncio.CancelledError:
+            self._pending_confirms.pop(req_id, None)
+            if self._writer is not None and not self._writer.is_closing():
+                frame = {
+                    "token": self.auth_token,
+                    "type": "overlay.confirm_cancel",
+                    "data": {"request_id": req_id, "reason": "Cancelled"},
+                }
+                try:
+                    self._writer.write(
+                        (json.dumps(frame, ensure_ascii=False) + "\n").encode("utf-8")
+                    )
+                except Exception:
+                    logger.debug("Failed to enqueue overlay.confirm_cancel on cancel", exc_info=True)
+            raise
