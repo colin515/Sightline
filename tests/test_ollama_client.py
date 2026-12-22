@@ -224,3 +224,37 @@ async def test_ollama_health_matches_quantized_tag_and_prefers_exact_vram() -> N
     finally:
         await client.aclose()
         await server.stop()
+
+
+@pytest.mark.asyncio
+async def test_ollama_stream_token_count_bool_rejected_and_null_accepted() -> None:
+    import httpx
+
+    from sightline.brain.ollama_client import OllamaError
+
+    # 1. Explicit null eval_count on non-final chunk must be accepted cleanly
+    client_ok = OllamaClient()
+    frames_ok = (
+        '{"message":{"content":"click #1\\n"},"eval_count":null,"done":false}\n'
+        '{"message":{"content":""},"eval_count":5,"prompt_eval_count":12,"done":true}\n'
+    )
+    async with httpx.AsyncClient(
+        base_url="http://127.0.0.1:11434",
+        transport=httpx.MockTransport(lambda _req: httpx.Response(200, text=frames_ok)),
+    ) as http:
+        client_ok._client = http
+        chunks = [d async for d in client_ok.stream_chat("sys", "usr")]
+        assert "".join(chunks) == "click #1\n"
+        assert client_ok.last_stats.eval_count == 5
+        assert client_ok.last_stats.prompt_eval_count == 12
+
+    # 2. Boolean eval_count (True is an int subclass in Python) must still be rejected
+    client_bad = OllamaClient()
+    frames_bad = '{"message":{"content":"hi"},"eval_count":true,"done":true}\n'
+    async with httpx.AsyncClient(
+        base_url="http://127.0.0.1:11434",
+        transport=httpx.MockTransport(lambda _req: httpx.Response(200, text=frames_bad)),
+    ) as http:
+        client_bad._client = http
+        with pytest.raises(OllamaError, match="Invalid Ollama token count"):
+            _ = [d async for d in client_bad.stream_chat("sys", "usr")]

@@ -248,7 +248,8 @@ class OllamaClient:
                         ):
                             raise OllamaError("Invalid Ollama message")
                         for key in ("eval_count", "prompt_eval_count"):
-                            if not isinstance(chunk.get(key, 0), int):
+                            val = chunk.get(key)
+                            if val is not None and (isinstance(val, bool) or not isinstance(val, int)):
                                 raise OllamaError("Invalid Ollama token count")
 
                         if chunk.get("error"):

@@ -89,13 +89,13 @@ class OnboardingDoctorDialog(QDialog):
 
         header = QLabel(
             f"<h3>{__app_name__} v{__version__}</h3>"
-            f"100% Local Windows AI Assistant &bull; Ollama <code>{config.ollama.model}</code> &bull; CPU Parakeet V3 ONNX"
+            f"100% Local Windows AI Assistant &bull; Ollama <code>{escape(config.ollama.model)}</code> &bull; CPU Parakeet V3 ONNX"
         )
         header.setWordWrap(True)
         layout.addWidget(header)
 
         tips = QLabel(
-            f"Push-to-Talk: <b>{config.voice.ptt_hotkey.upper()}</b> &nbsp;|&nbsp; "
+            f"Push-to-Talk: <b>{escape(config.voice.ptt_hotkey.upper())}</b> &nbsp;|&nbsp; "
             "Emergency Kill Switch: <b>Double-Esc</b> &nbsp;|&nbsp; Zero Cloud APIs"
         )
         layout.addWidget(tips)

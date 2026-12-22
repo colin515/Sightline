@@ -5,7 +5,7 @@ configfile: pyproject.toml
 testpaths: tests
 plugins: cov-7.1.0, huggingface_hub-2.8.0, asyncio-1.5.0, anyio-4.16.0
 asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
-collected 349 items
+collected 350 items
 
 tests/e2e/test_agent_scenarios.py ........                               [  2%]
 tests/test_agent_loop_edge_cases.py ......                               [  4%]
@@ -23,18 +23,18 @@ tests/test_instance_lock_and_de_safety.py ................               [ 37%]
 tests/test_instant_router.py ........................                    [ 44%]
 tests/test_instant_voice_and_tray.py ..........................          [ 51%]
 tests/test_layout_parser_stt_dpi.py .....................                [ 57%]
-tests/test_ollama_client.py ...                                          [ 58%]
+tests/test_ollama_client.py ....                                         [ 58%]
 tests/test_overlay_gui_xvfb.py ...                                       [ 59%]
 tests/test_overlay_ipc_stress.py ..                                      [ 60%]
-tests/test_parser_and_uia.py ......                                      [ 61%]
+tests/test_parser_and_uia.py ......                                      [ 62%]
 tests/test_release.py ..............................                     [ 70%]
 tests/test_runtime_and_recovery.py ....                                  [ 71%]
 tests/test_runtime_ptt_and_parser_coverage.py .......................... [ 79%]
-...                                                                      [ 79%]
-tests/test_safety_and_killswitch.py ...................................  [ 89%]
+...                                                                      [ 80%]
+tests/test_safety_and_killswitch.py ...................................  [ 90%]
 tests/test_telemetry_and_staleness.py ....                               [ 91%]
 tests/test_voice_stt.py ....                                             [ 92%]
-tests/test_win32_input_and_runtime.py .............                      [ 95%]
+tests/test_win32_input_and_runtime.py .............                      [ 96%]
 tests/test_windows_native.py ...........s..                              [100%]
 
 - generated xml file: /home/antigravity/colin515/Sightline/docs/verification/junit.xml -
@@ -50,10 +50,10 @@ sightline/brain/agent_loop.py        545    102    81%
 sightline/brain/capture.py           164      5    97%
 sightline/brain/diff_verifier.py      76      0   100%
 sightline/brain/instant.py           120      9    92%
-sightline/brain/ollama_client.py     220     42    81%
+sightline/brain/ollama_client.py     221     42    81%
 sightline/brain/parser.py            404     29    93%
 sightline/brain/safety.py            155     10    94%
-sightline/brain/uia_tree.py          252    137    46%
+sightline/brain/uia_tree.py          252    136    46%
 sightline/cli.py                     128     59    54%
 sightline/config.py                  103      4    96%
 sightline/interfaces.py               14      0   100%
@@ -77,6 +77,6 @@ sightline/win32/hotkeys.py           141     35    75%
 sightline/win32/input_driver.py      395    221    44%
 sightline/win32/instance_lock.py      69     26    62%
 ------------------------------------------------------
-TOTAL                               5196   1071    79%
+TOTAL                               5197   1070    79%
 Coverage XML written to file docs/verification/coverage.xml
-======================= 348 passed, 1 skipped in 13.04s ========================
+======================= 349 passed, 1 skipped in 13.21s ========================

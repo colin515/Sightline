@@ -59,6 +59,7 @@ hiddenimports = [
     "sightline.win32.hotkeys",
     "sightline.win32.instance_lock",
     "sightline.ui.doctor",
+    "sightline.ui.theme",
     "sightline.ui.tray",
     "PySide6.QtCore",
     "PySide6.QtGui",

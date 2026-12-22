@@ -454,7 +454,7 @@ class WindowsUIAProvider:
                 fg = auto.GetForegroundControl()
                 if not element.window_handle or not fg or fg.NativeWindowHandle != element.window_handle:
                     return None
-                if element.runtime_id and tuple(ctrl.GetRuntimeId()) != element.runtime_id:
+                if element.runtime_id and tuple(ctrl.GetRuntimeId() or ()) != element.runtime_id:
                     return None
                 if not ctrl.IsEnabled or ctrl.IsOffscreen or bool(ctrl.IsPassword) != element.is_password:
                     return None

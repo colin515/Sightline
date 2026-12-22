@@ -91,6 +91,9 @@ def test_reverify_identity(monkeypatch):
     fg.NativeWindowHandle = 124
     assert verify(el) is None
     fg.NativeWindowHandle = 123
+    ctrl.GetRuntimeId = lambda: None
+    assert verify(el) is None
+    ctrl.GetRuntimeId = lambda: [1]
     ctrl.BoundingRectangle.left = 20
     assert verify(el) is None
     del ctrl.BoundingRectangle

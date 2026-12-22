@@ -162,3 +162,9 @@ Run 51019802247 passed compilation and offline install/uninstall. Online setup f
 - Added targeted `overlay.confirm_cancel` IPC handling across `sightline/overlay/overlay_app.py`, `sightline/overlay/qt_bridge.py`, and `sightline/overlay/protocol.py` so timed-out or cancelled confirmations immediately dismiss the matching modal and restore `click_through=True` without disturbing active Guide annotations.
 - Added German/Swiss-German Windows app launch aliases (`taschenrechner`, `rechner`, `editor`, `datei-explorer`, `eingabeaufforderung`, `task-manager`, `einstellungen`) and popular desktop apps (`brave`, `outlook`, `word`, `excel`) to `COMMON_WIN_APPS` in `sightline/win32/input_driver.py`.
 - Verified **349 tests** (`348 passed, 1 skipped` Linux / 349 native Windows), 0 ruff, 0 mypy (Linux + `--platform win32`), all 10 rendered Qt previews regenerated.
+
+## Cycle 52 — Ollama Stream Hardening, UIA RuntimeId Guard & Spec Completeness
+- Refined `OllamaClient.stream_chat()` token-count validation to explicitly reject JSON booleans (`isinstance(val, bool)`) while cleanly accepting explicit `null` (`None`) on non-final stream frames.
+- Guarded `ctrl.GetRuntimeId() or ()` in `WindowsUIAProvider.reverify_element()` so transient COM `None` returns cleanly fail revalidation without raising `TypeError`.
+- Listed `sightline.ui.theme` explicitly in `installer/sightline.spec` `hiddenimports` and HTML-escaped `config.ollama.model` / `config.voice.ptt_hotkey` in `OnboardingDoctorDialog`.
+- Verified **350 tests** (`349 passed, 1 skipped` Linux / 350 native Windows), 0 ruff, 0 mypy (Linux + `--platform win32`), **70/70 (`100.0%`)** benchmarks.
