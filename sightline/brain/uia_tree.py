@@ -138,6 +138,7 @@ def prune_and_number_elements(
                 supports_value=el.supports_value,
                 supports_toggle=el.supports_toggle,
                 supports_select=el.supports_select,
+                window_handle=el.window_handle, runtime_id=el.runtime_id,
             )
         )
 
@@ -173,6 +174,7 @@ def prune_and_number_elements(
                 supports_value=el.supports_value,
                 supports_toggle=el.supports_toggle,
                 supports_select=el.supports_select,
+                window_handle=el.window_handle, runtime_id=el.runtime_id,
             )
         )
     return tuple(numbered)
@@ -402,6 +404,7 @@ class WindowsUIAProvider:
                                 supports_value=supports_value,
                                 supports_toggle=supports_toggle,
                                 supports_select=supports_select,
+                                window_handle=int(fg.NativeWindowHandle or 0), runtime_id=rt_id,
                             )
                         )
 
@@ -445,39 +448,26 @@ class WindowsUIAProvider:
                     max(1, int(br.right - br.left)),
                     max(1, int(br.bottom - br.top)),
                 )
-                # Ensure element identity or close spatial continuity
-                new_name = sanitize_ui_text(getattr(ctrl, "Name", "") or "", 80)
-                if element.name and new_name and element.name.lower() != new_name.lower():
-                    # Element moved or popup covered it — re-snapshot search fallback
-                    snap = self.snapshot(max_elements=100)
-                    for cand in snap.elements:
-                        if cand.role == element.role and cand.name.lower() == element.name.lower():
-                            return cand
+                fg = auto.GetForegroundControl()
+                if not element.window_handle or not fg or fg.NativeWindowHandle != element.window_handle:
                     return None
-                dx = abs(new_rect.center_x - element.rect.center_x)
-                dy = abs(new_rect.center_y - element.rect.center_y)
-                if dx > max(tolerance_px, element.rect.width) or dy > max(
-                    tolerance_px, element.rect.height
-                ):
+                if element.runtime_id and tuple(ctrl.GetRuntimeId()) != element.runtime_id:
                     return None
-                return UIElement(
-                    element_id=element.element_id,
-                    role=element.role,
-                    name=new_name or element.name,
-                    rect=new_rect,
-                    value=element.value,
-                    enabled=bool(getattr(ctrl, "IsEnabled", True)),
-                    focused=element.focused,
-                    is_password=element.is_password,
-                    layer=element.layer,
-                    automation_id=element.automation_id,
-                    class_name=element.class_name,
-                    window_title=element.window_title,
-                    process_name=element.process_name,
-                    supports_invoke=element.supports_invoke,
-                    supports_value=element.supports_value,
-                    supports_toggle=element.supports_toggle,
-                    supports_select=element.supports_select,
-                )
+                if not ctrl.IsEnabled or ctrl.IsOffscreen or bool(ctrl.IsPassword) != element.is_password:
+                    return None
+                if _control_type_to_role(ctrl.ControlTypeName) != element.role:
+                    return None
+                if sanitize_ui_text(ctrl.Name or "", 80) != element.name:
+                    return None
+                if sanitize_ui_text(ctrl.AutomationId or "", 40) != element.automation_id:
+                    return None
+                old = element.rect
+                if max(abs(new_rect.x-old.x), abs(new_rect.y-old.y),
+                       abs(new_rect.right-old.right), abs(new_rect.bottom-old.bottom)) > tolerance_px:
+                    return None
+                from dataclasses import replace
+                return replace(element, rect=new_rect)
         except Exception:
-            return element
+            import logging
+            logging.getLogger(__name__).debug("UIA revalidation failed", exc_info=True)
+            return None

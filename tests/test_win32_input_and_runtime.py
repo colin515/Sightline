@@ -519,3 +519,11 @@ def test_desktop_runtime_cancels_previous_goal_on_new_submission(tmp_path: Path)
         assert res1.status == "stopped"
     finally:
         rt.stop()
+
+
+def test_swiss_unicode_scan_units() -> None:
+    driver, batches = _recording_driver(clipboard_threshold=100)
+    text = "ä ö ü Ä Ö Ü"
+    driver.type_text(text, submit=True)
+    assert [batch[0].union.ki.wScan for batch in batches[:-2]] == list(map(ord, text))
+    assert batches[-1][0].union.ki.wVk == resolve_vk("enter")

@@ -320,6 +320,8 @@ def parse_line(
                 args["submit"] = False
             elif low.startswith("target="):
                 tid = _parse_elem_id(opt.split("=", 1)[1])
+                if tid is None:
+                    return ParseError(raw_line=raw, reason="Invalid type target")
                 if tid is not None:
                     args["target_id"] = tid
             elif _parse_elem_id(opt) is not None:

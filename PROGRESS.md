@@ -67,3 +67,68 @@
 ## Active Continuous Improvement Backlog
 1. **Cycles 47–48 — Live Ollama Regression Re-Run, `bench/benchmark_suite.py` Expansion (65+ Scenarios) & `v0.1.2` Release Preparation:** Re-verify live `qwen3.5:0.8b` end-to-end, expand benchmark scenarios with LOLBins/quoted kwargs/German instant commands, audit `installer/setup_runtime.ps1` & `sightline/cli.py`, and publish `v0.1.2` once all CI runs are green!
 2. **Cycles 49+ — Continuous Fuzzing, Adversarial Prompt Testing, Overlay Polish & Windows CI Verification.**
+
+## 2026-12-22 • Input and stream safety
+Linux offscreen baseline d4a3c5f. Regression run after fixes passed with one native skip.
+~~~
+$ pytest -v
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0
+rootdir: /workspace/scratch/65a824a92e1d/Sightline
+configfile: pyproject.toml
+testpaths: tests
+plugins: asyncio-1.5.0, cov-7.1.0, anyio-4.14.2
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collected 304 items
+
+tests/e2e/test_agent_scenarios.py ........                               [  2%]
+tests/test_agent_loop_edge_cases.py .....                                [  4%]
+tests/test_capture_and_dpi.py .........                                  [  7%]
+tests/test_capture_and_uia.py ....                                       [  8%]
+tests/test_capture_ipc_doctor_icon.py ............                       [ 12%]
+tests/test_cli_and_doctor.py ........                                    [ 15%]
+tests/test_cli_doctor_and_tray.py ....                                   [ 16%]
+tests/test_complex_planning_and_anti_typeahead.py .........              [ 19%]
+tests/test_config_settings_and_parser_stress.py ...                      [ 20%]
+tests/test_diff_verifier_edge_cases.py ....                              [ 21%]
+tests/test_fuzz_and_adversarial.py ........................              [ 29%]
+tests/test_german_instant_and_vram.py ..............                     [ 34%]
+tests/test_instance_lock_and_de_safety.py ................               [ 39%]
+tests/test_instant_router.py ........................                    [ 47%]
+tests/test_instant_voice_and_tray.py ..........................          [ 55%]
+tests/test_layout_parser_stt_dpi.py .....................                [ 62%]
+tests/test_ollama_client.py ...                                          [ 63%]
+tests/test_overlay_gui_xvfb.py ..                                        [ 64%]
+tests/test_overlay_ipc_stress.py ..                                      [ 65%]
+tests/test_parser_and_uia.py ......                                      [ 67%]
+tests/test_runtime_and_recovery.py ....                                  [ 68%]
+tests/test_runtime_ptt_and_parser_coverage.py .......................... [ 76%]
+..                                                                       [ 77%]
+tests/test_safety_and_killswitch.py ...................................  [ 89%]
+tests/test_telemetry_and_staleness.py ....                               [ 90%]
+tests/test_voice_stt.py ....                                             [ 91%]
+tests/test_win32_input_and_runtime.py ...........                        [ 95%]
+tests/test_windows_native.py ...........s..                              [100%]
+
+=============================== warnings summary ===============================
+../../../../opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14
+  /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================== 303 passed, 1 skipped, 1 warning in 5.90s ===================
+~~~
+~~~
+$ ruff check .
+All checks passed!
+~~~
+~~~
+$ mypy sightline
+sightline/voice/stt.py:389: error: Returning Any from function declared to return "ndarray[tuple[Any, ...], dtype[Any]]"  [no-any-return]
+Found 1 error in 1 file (checked 32 source files)
+~~~
+Baseline router timings in milliseconds
+{"n": 10000, "median_ms": 0.003305, "p99_ms": 0.031398, "max_ms": 1.552605}

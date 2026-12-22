@@ -132,6 +132,8 @@ EXACT_COMMANDS: dict[str, tuple[str, dict[str, object], bool]] = {
     "minimize window": ("hotkey", {"keys": ["win", "down"]}, False),
     "show desktop": ("hotkey", {"keys": ["win", "d"]}, False),
     "minimize all": ("hotkey", {"keys": ["win", "m"]}, False),
+    "quick settings": ("hotkey", {"keys": ["win", "a"]}, False),
+    "open bookmark manager": ("hotkey", {"keys": ["ctrl", "shift", "o"]}, True),
     "task view": ("hotkey", {"keys": ["win", "tab"]}, False),
     "new desktop": ("hotkey", {"keys": ["ctrl", "win", "d"]}, False),
     "next desktop": ("hotkey", {"keys": ["ctrl", "win", "right"]}, False),

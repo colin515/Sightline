@@ -297,6 +297,10 @@ class SafetyGate:
                 matched_rule="guide_mode_block",
             )
 
+        if mode == OperationMode.BACKGROUND and command.verb in {"scroll", "focus", "hotkey"}:
+            return SafetyVerdict(risk=RiskLevel.DENY, denied=True, matched_rule="background_input",
+                                 reason="Physical input is unavailable in Background mode.")
+
         # 2. Overlay-only commands are safe (parser already enforces anti-phishing asks_for_secret)
         if command.is_overlay_only:
             return SafetyVerdict(

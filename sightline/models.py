@@ -146,6 +146,8 @@ class UIElement:
     supports_value: bool = False
     supports_toggle: bool = False
     supports_select: bool = False
+    window_handle: int = 0
+    runtime_id: tuple[int, ...] = ()
 
     @property
     def tag(self) -> str:

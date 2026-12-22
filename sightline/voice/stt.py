@@ -386,4 +386,5 @@ class PushToTalkRecorder:
                 pass
         if not chunks:
             return np.zeros(0, dtype=np.float32)
-        return np.concatenate(chunks).astype(np.float32)
+        samples: np.ndarray = np.concatenate(chunks).astype(np.float32)
+        return samples

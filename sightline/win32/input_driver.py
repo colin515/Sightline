@@ -669,11 +669,11 @@ class Win32InputDriver:
             ctrl = auto.ControlFromPoint(element.rect.center_x, element.rect.center_y)
             if ctrl is None:
                 return False
+            if submit:
+                return False  # Require a separate UIA submit button.
             pat = ctrl.GetPattern(auto.PatternId.ValuePattern)
             if pat is not None and not pat.IsReadOnly:
                 pat.SetValue(text)
-                if submit:
-                    ctrl.SendKeys("{Enter}", waitTime=0.02)
                 return True
         except Exception:
             return False

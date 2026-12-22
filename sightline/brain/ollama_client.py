@@ -231,8 +231,18 @@ class OllamaClient:
                             continue
                         try:
                             chunk = json.loads(raw_line)
-                        except json.JSONDecodeError:
-                            continue
+                        except json.JSONDecodeError as exc:
+                            raise OllamaError("Invalid Ollama JSON frame") from exc
+                        if not isinstance(chunk, dict) or not isinstance(chunk.get("done", False), bool):
+                            raise OllamaError("Invalid Ollama frame")
+                        message = chunk.get("message", {})
+                        if not isinstance(message, dict) or any(
+                            not isinstance(message.get(k, ""), str) for k in ("content", "thinking")
+                        ):
+                            raise OllamaError("Invalid Ollama message")
+                        for key in ("eval_count", "prompt_eval_count"):
+                            if not isinstance(chunk.get(key, 0), int):
+                                raise OllamaError("Invalid Ollama token count")
 
                         if chunk.get("error"):
                             err = str(chunk["error"])
@@ -267,6 +277,10 @@ class OllamaClient:
                         stats.total_ms = (time.perf_counter() - t0) * 1000.0
                         stats.truncated = True
                         return
+            except OllamaError:
+                stats.truncated = True
+                stats.total_ms = (time.perf_counter() - t0) * 1000
+                raise
             except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
                 if attempt == 0 and not yielded_any and await self.try_restart_ollama():
                     continue
@@ -274,6 +288,7 @@ class OllamaClient:
                     f"Cannot reach local Ollama at {self.config.base_url}: {exc}"
                 ) from exc
             except httpx.HTTPError as exc:
+                stats.truncated = yielded_any
                 if attempt == 0 and not yielded_any:
                     logger.warning("Transient Ollama HTTP error, retrying once: %s", exc)
                     continue

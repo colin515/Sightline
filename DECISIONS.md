@@ -64,3 +64,7 @@ This file records autonomous architectural and engineering decisions made during
 - **Decision:** Skip 2560×1440 screen capture and JPEG encoding completely when `InstantRouter` handles coordinate-free commands (`scroll`, `hotkey`, `focus`, `clear_overlays`), and reuse the initial `UISnapshot` on Turn 0 of the VLM loop instead of walking the foreground Windows UIA COM tree twice.
 - **Rationale:** Saves ~10–15 ms on every instant voice/text command (0 screen captures) and ~50–150 ms of redundant Windows UIA COM traversal on Turn 0 of every VLM command while preserving full `SafetyGate` foreground-process context.
 
+
+## DEC-013 • Fail closed on lost targets and malformed streams
+
+Keep foreground HWND and UIA runtime ID through pruning. Reject replacement controls, recheck after confirmation, and require a separate UIA submit button in Background. Abort malformed streams to avoid joining fragments into a new command.
