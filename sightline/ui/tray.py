@@ -306,6 +306,7 @@ class CommandPaletteDialog(QDialog):
     def __init__(self, mode: OperationMode, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"Ask {__app_name__} ({mode.value.replace('_', '-').upper()})")
+        self.setWindowFlags(self.windowFlags() | Qt.WindowType.WindowStaysOnTopHint)
         self.setMinimumWidth(480)
         self.setWindowIcon(build_sightline_icon())
 
@@ -338,17 +339,20 @@ class SightlineTrayApp:
         overlay: SightlineOverlayWindow,
         on_mode_change: Callable[[OperationMode], None] | None = None,
         on_submit_command: Callable[[str], None] | None = None,
+        on_settings_saved: Callable[[SightlineConfig], None] | None = None,
         on_quit: Callable[[], None] | None = None,
     ) -> None:
         self.config = config
         self.overlay = overlay
         self._on_mode_change = on_mode_change
         self._on_submit_command = on_submit_command
+        self._on_settings_saved = on_settings_saved
         self._on_quit = on_quit
         self._current_mode = config.safety.default_mode
 
         self.tray = QSystemTrayIcon(build_sightline_icon())
         self.tray.setToolTip(f"{__app_name__} v{__version__} ({self._current_mode.value})")
+        self.tray.activated.connect(self._on_tray_activated)
 
         self._menu = QMenu()
         menu = self._menu
@@ -391,8 +395,15 @@ class SightlineTrayApp:
         self.tray.setContextMenu(self._menu)
         self.tray.show()
 
+    def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
+        if reason == QSystemTrayIcon.ActivationReason.DoubleClick:
+            self.show_command_palette()
+
     def show_command_palette(self) -> None:
         dlg = CommandPaletteDialog(self._current_mode)
+        dlg.raise_()
+        dlg.activateWindow()
+        dlg.input_edit.setFocus()
         if dlg.exec() and dlg.command_text and self._on_submit_command is not None:
             self._on_submit_command(dlg.command_text)
 
@@ -458,6 +469,8 @@ class SightlineTrayApp:
         dlg = SettingsDialog(self.config)
         if dlg.exec():
             self.set_mode(self.config.safety.default_mode)
+            if self._on_settings_saved is not None:
+                self._on_settings_saved(self.config)
 
     def _quit(self) -> None:
         self.tray.hide()

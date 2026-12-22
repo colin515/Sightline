@@ -183,6 +183,27 @@ def test_win32_type_text_unicode_surrogates_submit_cancel_and_clipboard() -> Non
     assert batches[0][0].union.ki.wVk == resolve_vk("enter")
 
 
+def test_win32_input_driver_crlf_tab_and_utf16_surrogate_pair() -> None:
+    driver = Win32InputDriver(char_delay_s=0.0, clipboard_threshold=100)
+    driver._native_enabled = True
+    batches: list[list[Any]] = []
+    driver._send_inputs = lambda items: (batches.append(list(items)) or len(items))  # type: ignore[method-assign]
+
+    driver.type_text("a\r\nb\tc", submit=False)
+    # Expected batches:
+    # 'a' (1), Enter down + up (2), 'b' (1), Tab down + up (2), 'c' (1) => 7 batches (CR skipped!)
+    assert len(batches) == 7
+    assert batches[1][0].union.ki.wVk == resolve_vk("enter")
+    assert batches[4][0].union.ki.wVk == resolve_vk("tab")
+
+    # Emoji U+1F680 (🚀) encodes as 2 UTF-16-LE surrogate units -> 4 key events in 1 batch
+    batches.clear()
+    driver.type_text("🚀", submit=False)
+    assert len(batches) == 1
+    assert len(batches[0]) == 4
+
+
+
 # ---------------------------------------------------------------------------
 # GlobalHotkeyListener tests
 # ---------------------------------------------------------------------------

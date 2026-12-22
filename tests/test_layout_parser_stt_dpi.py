@@ -358,4 +358,19 @@ class TestHotkeyHardening:
         listener.handle_key_release("ctrl")
         assert events == ["ptt_down", "ptt_up"]
 
+        # Live PTT hotkey update switches chord immediately
+        listener.update_ptt_hotkey("alt+f9")
+        listener.handle_key_press("ctrl")
+        listener.handle_key_press("space")
+        listener.handle_key_release("space")
+        listener.handle_key_release("ctrl")
+        assert events == ["ptt_down", "ptt_up"]
+
+        listener.handle_key_press("alt")
+        listener.handle_key_press("f9")
+        listener.handle_key_release("f9")
+        listener.handle_key_release("alt")
+        assert events == ["ptt_down", "ptt_up", "ptt_down", "ptt_up"]
+
+
 

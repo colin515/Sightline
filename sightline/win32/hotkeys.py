@@ -49,6 +49,15 @@ class GlobalHotkeyListener:
         self._listener: object | None = None
         self._running = False
 
+    def update_ptt_hotkey(self, ptt_hotkey: str) -> None:
+        """Update the Push-to-Talk key chord live without restarting the hook thread."""
+        parsed = {part.strip().lower() for part in ptt_hotkey.split("+") if part.strip()}
+        if not parsed:
+            return
+        with self._lock:
+            self._ptt_keys = parsed
+            self._ptt_active = False
+
     @staticmethod
     def _is_synthetic_sightline_event(data: Any) -> bool:
         """Return True if a Windows KBDLLHOOKSTRUCT event originated from Sightline's SendInput."""

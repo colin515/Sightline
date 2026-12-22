@@ -396,8 +396,16 @@ class Win32InputDriver:
         kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
         kernel32.GlobalFree.restype = ctypes.c_void_p
 
+        def _open_clipboard_retry(attempts: int = 4, delay_s: float = 0.015) -> bool:
+            for attempt in range(attempts):
+                if user32.OpenClipboard(0):
+                    return True
+                if attempt + 1 < attempts:
+                    time.sleep(delay_s)
+            return False
+
         def _get_clip() -> str | None:
-            if not user32.OpenClipboard(0):
+            if not _open_clipboard_retry():
                 return None
             try:
                 handle = user32.GetClipboardData(CF_UNICODETEXT)
@@ -414,7 +422,7 @@ class Win32InputDriver:
                 user32.CloseClipboard()
 
         def _set_clip(value: str) -> bool:
-            if not user32.OpenClipboard(0):
+            if not _open_clipboard_retry():
                 return False
             try:
                 user32.EmptyClipboard()
@@ -440,7 +448,7 @@ class Win32InputDriver:
             return False
         time.sleep(0.015)
         self.hotkey(["ctrl", "v"])
-        time.sleep(0.03)
+        time.sleep(0.06)
         if previous is not None:
             _set_clip(previous)
         return True
@@ -470,8 +478,14 @@ class Win32InputDriver:
         for ch in text:
             if cancel_check and cancel_check():
                 return
+            if ch == "\r":
+                continue
             if ch == "\n":
                 self.hotkey(["enter"])
+                time.sleep(0.015)
+                continue
+            if ch == "\t":
+                self.hotkey(["tab"])
                 time.sleep(0.015)
                 continue
             utf16 = ch.encode("utf-16-le")
@@ -496,6 +510,7 @@ class Win32InputDriver:
         """Press a key chord (e.g., ['ctrl', 'shift', 't']) and release in reverse order."""
         if not self._native_enabled or not keys:
             return
+        self._wait_for_modifiers_released(max_wait_s=0.10)
         vks = [resolve_vk(k) for k in keys]
         down_events: list[INPUT] = []
         up_events: list[INPUT] = []

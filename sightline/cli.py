@@ -108,11 +108,15 @@ def _launch_desktop_app(config: SightlineConfig) -> int:
     def _submit_command(txt: str) -> None:
         runtime.submit_text_goal(txt)
 
+    def _on_settings_saved(updated_cfg: SightlineConfig) -> None:
+        hotkeys.update_ptt_hotkey(updated_cfg.voice.ptt_hotkey)
+
     tray_app = SightlineTrayApp(
         config=config,
         overlay=overlay,
         on_mode_change=runtime.set_mode,
         on_submit_command=_submit_command,
+        on_settings_saved=_on_settings_saved,
         on_quit=_shutdown,
     )
     palette_bus.open_palette.connect(tray_app.show_command_palette)
