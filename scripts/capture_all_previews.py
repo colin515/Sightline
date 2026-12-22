@@ -1,6 +1,7 @@
 """QT_QPA_PLATFORM=offscreen python -m scripts.capture_all_previews after scripts.verify."""
 
 import json
+import platform
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 from xml.etree import ElementTree
@@ -9,12 +10,13 @@ from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton
 
+from sightline import __version__
 from sightline.brain.capture import CoordinateMapper
 from sightline.config import SightlineConfig
 from sightline.models import MonitorInfo, Rect
 from sightline.overlay.overlay_app import SightlineOverlayWindow
 from sightline.ui.doctor import DiagnosticCheck, DoctorReport
-from sightline.ui.theme import ACCENTS, ALERT, INK, MUTED, PANEL
+from sightline.ui.theme import ACCENTS, ALERT, BASE, INK, MONO, MUTED, PANEL
 from sightline.ui.tray import OnboardingDoctorDialog, SettingsDialog
 
 app = QApplication([])
@@ -38,7 +40,7 @@ names = [
 
 def canvas(w, h):
     im = QImage(w, h, QImage.Format.Format_RGB32)
-    im.fill(QColor("#101721"))
+    im.fill(QColor(BASE))
     return im
 
 
@@ -52,8 +54,8 @@ def save(n, im):
     checks[path.name] = [im.width(), im.height(), len(colors)]
 
 
-def label(p, x, y, t, size=15, color=INK, bold=False):
-    f = QFont("Segoe UI")
+def label(p, x, y, t, size=15, color=INK, bold=False, mono=False):
+    f = QFont(list(MONO)) if mono else QFont("Segoe UI")
     f.setPixelSize(size)
     f.setBold(bold)
     p.setFont(f)
@@ -77,7 +79,7 @@ def lum(c):
 
 
 ratios = [(lum(c) + 0.05) / (lum(PANEL) + 0.05) for c in (INK, MUTED, ALERT, *ACCENTS.values())]
-assert min(ratios) > 4.5
+assert min(ratios) >= 6
 checks["min_theme_text_contrast"] = round(min(ratios), 2)
 
 
@@ -270,9 +272,9 @@ for n in (1, 2, 3, 4, 9):
     scene(n)
 cfg = SightlineConfig()
 demo = DoctorReport(
-    "0.1.1",
+    __version__,
     "Preview",
-    "3.12",
+    platform.python_version(),
     [
         DiagnosticCheck("Hardware profile", "ok", "Preview fixture   /   RTX 3060 Ti · 8 GB"),
         DiagnosticCheck("Local Model", "ok", "qwen3.5:9b   ·   Q4_K_M   ·   8 GB profile (estimate)"),
@@ -286,7 +288,7 @@ demo = DoctorReport(
 )
 
 
-def grab(d, n):
+def check_controls(d, key):
     d.show()
     app.processEvents()
     rects = []
@@ -298,7 +300,16 @@ def grab(d, n):
             rects.append(rect)
             if isinstance(obj, QPushButton):
                 assert obj.fontMetrics().horizontalAdvance(obj.text()) < rect.width()
-    checks[f"dialog{n}"] = {"checked_controls": len(rects), "intersections": 0}
+            if isinstance(obj, QLabel):
+                required = obj.heightForWidth(rect.width()) if obj.wordWrap() else obj.sizeHint().height()
+                assert rect.height() >= required, (obj.text(), rect, required)
+                if not obj.wordWrap():
+                    assert rect.width() >= obj.sizeHint().width(), (obj.text(), rect)
+    checks[key] = {"checked_controls": len(rects), "intersections": 0, "clipped_labels": 0}
+
+
+def grab(d, n):
+    check_controls(d, f"dialog{n}")
     save(n, d.grab().toImage())
 
 
@@ -315,20 +326,23 @@ with (
     grab(dlg, 5)
     dlg.tabs.setCurrentIndex(2)
     grab(dlg, 6)
+    for index in (0, 3, 4):
+        dlg.tabs.setCurrentIndex(index)
+        check_controls(dlg, dlg.tabs.tabText(index))
     dlg.close()
     doc = OnboardingDoctorDialog(cfg)
     doc.refresh_diagnostics()
     grab(doc, 7)
     doc.close()
-im = canvas(2000, 520)
+im = canvas(2480, 520)
 p = QPainter(im)
 label(p, 38, 54, "Overlay scaling   /   left display", 26, INK, True)
 label(
     p, 38, 90, "Physical origin (−2560, 0)     ·     2560 × 1440     ·     Qt render samples", 17, MUTED
 )
 for i, scale in enumerate((1, 1.25, 1.5, 2)):
-    x = 24 + i * 492
-    panel(p, Rect(x, 128, 474, 360))
+    x = 24 + i * 612
+    panel(p, Rect(x, 128, 594, 360))
     label(
         p,
         x + 22,
@@ -352,19 +366,21 @@ for i, scale in enumerate((1, 1.25, 1.5, 2)):
         text="Guide   ·   Zürich",
         color=ACCENTS["guide"],
     )
-    sample = canvas(462, 253)
+    card = w.active_items[0].placed_card_rect
+    sample = canvas(582, 253)
+    # Center the complete target and its side tag in the physical crop.
+    origin = sample.width() / 2 - (card.right - 1330) * scale / 2
     sample.setDevicePixelRatio(scale)
     painter = QPainter(sample)
-    painter.translate(231 / scale - 1280, 166 / scale - 720)
+    painter.translate(origin / scale - 1280, 126 / scale - 720)
     panel(painter, Rect(1230, 700, 100, 40), "#275272")
     label(painter, 1258, 725, "Open", 16)
     w.render_overlay(painter, 1.7)
     painter.end()
     sample.setDevicePixelRatio(1)
     p.drawImage(x + 6, 181, sample)
-    card = w.active_items[0].placed_card_rect
-    assert 0 < 166 + (card.y - 720) * scale < 166 + (card.bottom - 720) * scale < 253
-    assert 0 < 231 + (card.x - 1280) * scale < 231 + (card.right - 1280) * scale < 462
+    assert 0 < 126 + (card.y - 720) * scale < 126 + (card.bottom - 720) * scale < 253
+    assert 0 < origin + (card.x - 1280) * scale < origin + (card.right - 1280) * scale < sample.width()
     verify(w, [w._to_local_rect(target)], f"dpi{scale}")
     label(p, x + 22, 464, "Target centre     −1280, 720", 14, MUTED)
     w.close()
@@ -379,7 +395,14 @@ im = canvas(1100, 590)
 p = QPainter(im)
 p.setRenderHint(QPainter.RenderHint.Antialiasing)
 label(p, 48, 66, "Sightline   /   Verification", 30, INK, True)
-label(p, 48, 105, f"Linux   ·   Qt offscreen   ·   Python 3.12   ·   {cov:.1%} line coverage", 17, MUTED)
+label(
+    p,
+    48,
+    105,
+    f"Linux   ·   Qt offscreen   ·   Python {platform.python_version()}   ·   {cov:.1%} line coverage",
+    17,
+    MUTED,
+)
 for i, k in enumerate(("pytest", "ruff", "mypy", "router")):
     y = 148 + i * 102
     panel(p, Rect(46, y, 1008, 88))
@@ -398,9 +421,10 @@ for i, k in enumerate(("pytest", "ruff", "mypy", "router")):
         888,
         y + 52,
         f"{r[k]['seconds']:.3f} s" if i < 3 else f"{r[k]['p99_ms']:.4f} ms",
-        18,
+        17,
         INK,
         True,
+        mono=True,
     )
 p.end()
 save(10, im)

@@ -1,9 +1,9 @@
 ============================= test session starts ==============================
-platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0
-rootdir: /home/antigravity/colin515/Sightline
+platform linux -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: /workspace/Sightline
 configfile: pyproject.toml
 testpaths: tests
-plugins: cov-7.1.0, huggingface_hub-2.8.0, asyncio-1.5.0, anyio-4.16.0
+plugins: anyio-4.16.0, cov-7.1.0, asyncio-1.5.0
 asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
 collected 378 items
 
@@ -38,9 +38,9 @@ tests/test_voice_stt.py ......                                           [ 92%]
 tests/test_win32_input_and_runtime.py ................                   [ 96%]
 tests/test_windows_native.py ...........s..                              [100%]
 
-- generated xml file: /home/antigravity/colin515/Sightline/docs/verification/junit.xml -
+----- generated xml file: /workspace/Sightline/docs/verification/junit.xml -----
 ================================ tests coverage ================================
-_______________ coverage: platform linux, python 3.12.16-final-0 _______________
+_______________ coverage: platform linux, python 3.12.14-final-0 _______________
 
 Name                               Stmts   Miss  Cover
 ------------------------------------------------------
@@ -60,16 +60,16 @@ sightline/config.py                  111     10    91%
 sightline/interfaces.py               14      0   100%
 sightline/models.py                  172      1    99%
 sightline/overlay/__init__.py          0      0   100%
-sightline/overlay/layout.py           62     12    81%
-sightline/overlay/overlay_app.py     613     95    85%
+sightline/overlay/layout.py           64     12    81%
+sightline/overlay/overlay_app.py     601     90    85%
 sightline/overlay/protocol.py        247     33    87%
 sightline/overlay/qt_bridge.py        63      4    94%
 sightline/runtime.py                 191     28    85%
 sightline/simulator.py               200     11    94%
 sightline/ui/__init__.py               0      0   100%
-sightline/ui/doctor.py               164     22    87%
-sightline/ui/theme.py                  6      0   100%
-sightline/ui/tray.py                 388     58    85%
+sightline/ui/doctor.py               164     23    86%
+sightline/ui/theme.py                 10      0   100%
+sightline/ui/tray.py                 424     58    86%
 sightline/voice/__init__.py            0      0   100%
 sightline/voice/stt.py               264     49    81%
 sightline/win32/__init__.py            0      0   100%
@@ -78,6 +78,6 @@ sightline/win32/hotkeys.py           147     36    76%
 sightline/win32/input_driver.py      447    245    45%
 sightline/win32/instance_lock.py      69     26    62%
 ------------------------------------------------------
-TOTAL                               5433   1079    80%
+TOTAL                               5463   1075    80%
 Coverage XML written to file docs/verification/coverage.xml
-======================= 377 passed, 1 skipped in 15.10s ========================
+======================= 377 passed, 1 skipped in 15.49s ========================

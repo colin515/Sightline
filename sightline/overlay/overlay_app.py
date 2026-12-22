@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes
 import logging
 import math
+import re
 import sys
 import time
 from collections.abc import Callable
@@ -28,7 +29,7 @@ from PySide6.QtWidgets import QWidget
 
 from sightline.models import OverlayState, Rect
 from sightline.overlay.layout import clamp_rect_to_bounds, place_callout_rect
-from sightline.ui.theme import ACCENTS, ALERT
+from sightline.ui.theme import ACCENTS, ALERT, BASE, INK, INPUT, MONO, MUTED, PANEL
 
 # Win32 Extended Window Style flags for click-through, non-activating overlay
 GWL_EXSTYLE = -20
@@ -444,7 +445,7 @@ class SightlineOverlayWindow(QWidget):
                     Qt.TextFlag.TextWordWrap,
                     item.text,
                 )
-                card_h = max(36, wrapped.height() + 18)
+                card_h = max(30, wrapped.height() + 12)
                 ax = self._to_local_x(item.x1)
                 ay = self._to_local_y(item.y1)
                 t_rect = self._to_local_rect(item.target_rect) if item.target_rect else None
@@ -456,7 +457,7 @@ class SightlineOverlayWindow(QWidget):
                     screen_bounds=local_bounds,
                     occupied=occupied,
                     target_rect=t_rect,
-                    gap=68 if t_rect else 14,
+                    gap=12,
                 )
                 item.placed_card_rect = placed
                 occupied.append(placed.expanded(6))
@@ -468,10 +469,10 @@ class SightlineOverlayWindow(QWidget):
                     Qt.TextFlag.TextWordWrap,
                     item.text,
                 )
-                card_h = max(40, wrapped.height() + 18)
+                card_h = max(30, wrapped.height() + 12)
                 placed = place_callout_rect(
-                    anchor_x=local_r.center_x,
-                    anchor_y=local_r.y,
+                    anchor_x=local_r.right,
+                    anchor_y=local_r.y if local_r.width > text_w else local_r.center_y,
                     card_width=text_w,
                     card_height=card_h,
                     screen_bounds=local_bounds,
@@ -577,7 +578,7 @@ class SightlineOverlayWindow(QWidget):
         return img
 
     def render_overlay(self, painter: QPainter, now: float | None = None) -> None:
-        """Paint all active boxes, curved arrows, spotlights, callouts, status pill, and confirm modal."""
+        """Paint all active boxes, direction arrows, spotlights, callouts, status pill, and confirm modal."""
         ts = time.monotonic() if now is None else now
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
@@ -599,7 +600,7 @@ class SightlineOverlayWindow(QWidget):
                     cutout.addRoundedRect(QRectF(lr.x, lr.y, lr.width, lr.height), 10.0, 10.0)
             if max_op > 0:
                 dim_path = full_path.subtracted(cutout)
-                painter.fillPath(dim_path, QColor(8, 12, 22, int(135 * max_op)))
+                painter.fillPath(dim_path, QColor(8, 12, 22, int(105 * max_op)))
 
         # 2. Boxes, highlights, arrows, callouts, and click ripples
         for item in self._items.values():
@@ -653,44 +654,13 @@ class SightlineOverlayWindow(QWidget):
         lr = self._to_local_rect(item.rect)
         base_color = QColor(item.color)
 
-        # Outer soft glow (3 concentric strokes; Dry-Run preview uses crisp dashed inner stroke)
-        for idx, (width_px, alpha) in enumerate(((10, 35), (6, 75), (2.5, 240))):
-            c = QColor(base_color)
-            c.setAlpha(alpha)
-            pen = QPen(c, width_px)
-            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-            if item.dashed and idx == 2:
-                pen.setStyle(Qt.PenStyle.DashLine)
-            painter.setPen(pen)
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawRoundedRect(QRectF(lr.x, lr.y, lr.width, lr.height), 8.0, 8.0)
-
-        # Subtle tinted interior fill
         fill = QColor(base_color)
-        fill.setAlpha(20 if item.dashed else 28)
-        painter.fillRect(QRectF(lr.x + 1, lr.y + 1, max(1, lr.width - 2), max(1, lr.height - 2)), fill)
-
-        # Label pill clamped within bounds
-        if item.text:
-            if item.placed_card_rect is not None:
-                self._paint_card(painter, item.placed_card_rect, item.text, base_color)
-            else:
-                font = QFont("Segoe UI", 9, QFont.Weight.DemiBold)
-                painter.setFont(font)
-                fm = QFontMetrics(font)
-                tw = fm.horizontalAdvance(item.text) + 18
-                th = fm.height() + 8
-                badge = clamp_rect_to_bounds(Rect(lr.x, lr.y - th - 6, tw, th), bounds, margin=8)
-                bg = QColor(36, 26, 12, 235) if item.dashed else QColor(15, 23, 42, 230)
-                painter.setPen(QPen(base_color, 1.5))
-                painter.setBrush(bg)
-                painter.drawRoundedRect(QRectF(badge.x, badge.y, badge.width, badge.height), 6.0, 6.0)
-                painter.setPen(QColor("#FEF3C7") if item.dashed else QColor("#F8FAFC"))
-                painter.drawText(
-                    QRect(badge.x + 9, badge.y, badge.width - 18, badge.height),
-                    Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
-                    item.text,
-                )
+        fill.setAlpha(18)
+        painter.setPen(QPen(base_color, 1.5))
+        painter.setBrush(fill)
+        painter.drawRoundedRect(QRectF(lr.x, lr.y, lr.width, lr.height), 7, 7)
+        if item.placed_card_rect:
+            self._paint_card(painter, item.placed_card_rect, item.text, base_color)
 
     def _paint_arrow(self, painter: QPainter, item: OverlayItem, bounds: Rect) -> None:
         x1, y1 = float(self._to_local_x(item.x1)), float(self._to_local_y(item.y1))
@@ -700,27 +670,12 @@ class SightlineOverlayWindow(QWidget):
         if dist < 4.0:
             return
 
-        # Subtle curve perpendicular to line segment
-        mx, my = (x1 + x2) / 2.0, (y1 + y2) / 2.0
-        curve_offset = min(48.0, dist * 0.16)
-        nx, ny = -dy / dist, dx / dist
-        cx, cy = mx + nx * curve_offset, my + ny * curve_offset
-
-        path = QPainterPath(QPointF(x1, y1))
-        path.quadTo(QPointF(cx, cy), QPointF(x2, y2))
-
+        # Explicit direction annotations retain a small arrowhead.
         base_color = QColor(item.color)
-        for width_px, alpha in ((8.0, 50), (3.2, 245)):
-            c = QColor(base_color)
-            c.setAlpha(alpha)
-            pen = QPen(c, width_px, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
-            painter.setPen(pen)
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawPath(path)
-
-        # Arrowhead aligned with tangent at end of quadratic Bezier (from control point -> end)
-        angle = math.atan2(y2 - cy, x2 - cx)
-        head_len = 15.0
+        painter.setPen(QPen(base_color, 1.0))
+        painter.drawLine(QPointF(x1, y1), QPointF(x2, y2))
+        angle = math.atan2(dy, dx)
+        head_len = 8.0
         spread = math.radians(26.0)
         p1 = QPointF(x2 - head_len * math.cos(angle - spread), y2 - head_len * math.sin(angle - spread))
         p2 = QPointF(x2 - head_len * math.cos(angle + spread), y2 - head_len * math.sin(angle + spread))
@@ -731,14 +686,12 @@ class SightlineOverlayWindow(QWidget):
         painter.fillPath(head, base_color)
 
         if item.text:
-            font = QFont("Segoe UI", 9, QFont.Weight.DemiBold)
+            font = QFont("Segoe UI", 10)
             painter.setFont(font)
             fm = QFontMetrics(font)
-            tw = fm.horizontalAdvance(item.text) + 18
-            th = fm.height() + 8
-            # Quadratic midpoint at t=0.5
-            qx = int(0.25 * x1 + 0.5 * cx + 0.25 * x2)
-            qy = int(0.25 * y1 + 0.5 * cy + 0.25 * y2)
+            tw = fm.horizontalAdvance(item.text) + 28
+            th = fm.height() + 12
+            qx, qy = int((x1 + x2) / 2), int((y1 + y2) / 2)
             arrow_screen = self._local_screen(qx + self._virtual_rect.x, qy + self._virtual_rect.y)
             badge = clamp_rect_to_bounds(Rect(qx - tw // 2, qy - th - 6, tw, th), arrow_screen, margin=8)
             self._paint_card(painter, badge, item.text, base_color)
@@ -747,62 +700,47 @@ class SightlineOverlayWindow(QWidget):
         if item.placed_card_rect is None:
             return
         card = item.placed_card_rect
-        ax = self._to_local_x(item.x1)
-        ay = self._to_local_y(item.y1)
-        base_color = QColor(item.color)
-
-        # Leader line connecting anchor to nearest edge of callout card
+        accent = QColor(item.color)
         if item.target_rect:
             target = self._to_local_rect(item.target_rect)
             ax = max(target.x, min(target.right, card.center_x))
             ay = max(target.y, min(target.bottom, card.center_y))
-        leader = OverlayItem(
-            "leader",
-            "arrow",
-            item.created_at,
-            color=item.color,
-            x1=card.center_x + self._virtual_rect.x,
-            y1=card.center_y + self._virtual_rect.y,
-            x2=ax + self._virtual_rect.x,
-            y2=ay + self._virtual_rect.y,
-        )
-        local_bounds = Rect(0, 0, self._virtual_rect.width, self._virtual_rect.height)
-        self._paint_arrow(painter, leader, local_bounds)
-
-        scale = 0.95 + 0.05 * painter.opacity()
-        painter.translate(card.center_x, card.center_y)
-        painter.scale(scale, scale)
-        painter.translate(-card.center_x, -card.center_y)
-        self._paint_card(painter, card, item.text, base_color)
+        else:
+            ax, ay = self._to_local_x(item.x1), self._to_local_y(item.y1)
+        painter.setPen(QPen(accent, 1))
+        painter.drawLine(ax, ay, card.center_x, card.center_y)
+        self._paint_card(painter, card, item.text, accent)
 
     def _paint_card(self, painter: QPainter, rect: Rect, text: str, accent: QColor) -> None:
-        painter.setPen(QPen(accent, 1.0))
-        painter.setBrush(QColor(22, 32, 46, 253))
-        painter.drawRoundedRect(QRectF(rect.x, rect.y, rect.width, rect.height), 9.0, 9.0)
+        painter.setPen(QPen(QColor(255, 255, 255, 40), 1))
+        painter.setBrush(QColor(PANEL))
+        radius = min(15, rect.height / 2)
+        painter.drawRoundedRect(QRectF(rect.x, rect.y, rect.width, rect.height), radius, radius)
         font = QFont("Segoe UI", 10)
         painter.setFont(font)
-        painter.setPen(QColor("#F8FAFC"))
-        painter.drawText(
-            QRect(rect.x + 12, rect.y + 6, max(1, rect.width - 24), max(1, rect.height - 12)),
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextWordWrap,
-            text,
-        )
+        area = QRect(rect.x + 12, rect.y, rect.width - 24, rect.height)
+        # Separate the numeric index only for single-line numbered annotations.
+        if re.match(r"^\d{2}  +", text) and QFontMetrics(font).horizontalAdvance(text) <= area.width():
+            digits = QFont(list(MONO), 9)
+            painter.setFont(digits)
+            painter.setPen(accent)
+            painter.drawText(area, Qt.AlignmentFlag.AlignVCenter, text[:2])
+            area.setLeft(area.left() + QFontMetrics(digits).horizontalAdvance(text[:2]) + 8)
+            text = text[2:].lstrip()
+            painter.setFont(font)
+        painter.setPen(QColor(INK))
+        painter.drawText(area, Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextWordWrap, text)
 
     def _paint_status_pill(self, painter: QPainter, bounds: Rect, ts: float) -> None:
         mode_tag = self._status_mode.upper().replace("_", "-")
-        active_hint = (
-            "  [Esc×2]"
-            if self._status_state in (OverlayState.LISTENING, OverlayState.THINKING, OverlayState.ACTING)
-            else ""
-        )
-        label = f"{mode_tag}  •  {self._status_text or self._status_state.value.title()}{active_hint}"
-        font = QFont("Segoe UI", 9, QFont.Weight.DemiBold)
-        painter.setFont(font)
+        label = f"{mode_tag}    {self._status_text or self._status_state.value.title()}"
+        font = QFont("Segoe UI", 9, QFont.Weight.Medium)
         fm = QFontMetrics(font)
-        pill_w = min(bounds.width - 32, max(190, fm.horizontalAdvance(label) + 56))
-        pill_h = 34
-        px = bounds.width // 2 - pill_w // 2
-        py = 12
+        shortcut = QFont(list(MONO), 9)
+        hint = "Esc×2"
+        hint_w = QFontMetrics(shortcut).horizontalAdvance(hint)
+        pill_w = fm.horizontalAdvance(label) + hint_w + 60
+        pill_h = max(30, fm.height() + 12)
         pos = self._pill_position
         screen = self._local_screen(0, 0)
         if pos is not None:
@@ -812,35 +750,23 @@ class SightlineOverlayWindow(QWidget):
             px, py = screen.center_x - pill_w // 2, screen.y + 12
         placed = clamp_rect_to_bounds(Rect(px, py, pill_w, pill_h), screen)
         px, py, pill_w = placed.x, placed.y, placed.width
-        label = fm.elidedText(label, Qt.TextElideMode.ElideRight, pill_w - 44)
-
-        border_hex = (
-            ALERT
-            if self._status_state == OverlayState.CONFIRM
-            else (
-                "#EF4444"
-                if self._status_state in (OverlayState.STOPPED, OverlayState.ERROR)
-                else MODE_BORDER_COLORS.get(self._status_mode, "#38BDF8")
-            )
-        )
-        border_col = QColor(border_hex)
-        border_col.setAlpha(185)
-        painter.setPen(QPen(border_col, 1.5))
-        painter.setBrush(QColor(15, 23, 42, 232))
-        painter.drawRoundedRect(QRectF(px, py, pill_w, pill_h), 17.0, 17.0)
-
+        label = fm.elidedText(label, Qt.TextElideMode.ElideRight, max(0, pill_w - hint_w - 56))
+        alert = self._status_state in (OverlayState.CONFIRM, OverlayState.STOPPED, OverlayState.ERROR)
+        dot = ALERT if alert else MODE_BORDER_COLORS.get(self._status_mode, ACCENTS["guide"])
+        glass = QColor(BASE)
+        glass.setAlphaF(0.88)
+        painter.setPen(QPen(QColor(255, 255, 255, 31), 1))
+        painter.setBrush(glass)
+        painter.drawRoundedRect(QRectF(px, py, pill_w, pill_h), pill_h / 2, pill_h / 2)
         painter.setPen(Qt.PenStyle.NoPen)
-        dot_color = QColor(border_hex)
-        dot_color.setAlpha(int(211 + 44 * math.sin(ts * 3.4)))
-        painter.setBrush(dot_color)
-        painter.drawEllipse(QPointF(px + 18, py + pill_h / 2.0), 5.0, 5.0)
-
-        painter.setPen(QColor("#F1F5F9"))
-        painter.drawText(
-            QRect(px + 32, py, pill_w - 44, pill_h),
-            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
-            label,
-        )
+        painter.setBrush(QColor(dot))
+        painter.drawEllipse(QPointF(px + 15, py + pill_h / 2), 3, 3)
+        painter.setFont(font)
+        painter.setPen(QColor(INK))
+        painter.drawText(QRect(px + 26, py, pill_w - 26, pill_h), Qt.AlignmentFlag.AlignVCenter, label)
+        painter.setFont(shortcut)
+        painter.setPen(QColor(MUTED))
+        painter.drawText(QRect(px + pill_w - hint_w - 14, py, hint_w + 2, pill_h), Qt.AlignmentFlag.AlignVCenter, hint)
         if self._pill_stop_rect != placed:
             self._pill_stop_rect = placed
             self._recompute_callout_layout()
@@ -867,23 +793,29 @@ class SightlineOverlayWindow(QWidget):
         cy = screen.center_y - card_h // 2
         modal.card_rect = Rect(cx, cy, card_w, card_h)
 
-        painter.setPen(QPen(QColor(ALERT), 2.0))
-        painter.setBrush(QColor(15, 23, 42, 248))
-        painter.drawRoundedRect(QRectF(cx, cy, card_w, card_h), 14.0, 14.0)
-
-        title_font = QFont("Segoe UI", 12, QFont.Weight.Bold)
+        card = QRectF(cx, cy, card_w, card_h)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(0, 0, 0, 55))
+        painter.drawRoundedRect(card.translated(0, 5), 12, 12)
+        painter.setPen(QPen(QColor(255, 255, 255, 26), 1))
+        painter.setBrush(QColor(PANEL))
+        painter.drawRoundedRect(card, 12, 12)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(ALERT))
+        painter.drawEllipse(QPointF(cx + 24, cy + 30), 4, 4)
+        title_font = QFont("Segoe UI", 12, QFont.Weight.DemiBold)
         painter.setFont(title_font)
-        painter.setPen(QColor(ALERT))
+        painter.setPen(QColor(INK))
         painter.drawText(
-            QRect(cx + 20, cy + 16, card_w - 40, 28),
+            QRect(cx + 38, cy + 16, card_w - 58, 28),
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
             modal.title,
         )
 
         painter.setFont(body_font)
-        painter.setPen(QColor("#E2E8F0"))
+        painter.setPen(QColor(MUTED))
         painter.drawText(
-            QRect(cx + 20, cy + 48, card_w - 40, body_h),
+            QRect(cx + 20, cy + 56, card_w - 40, body_h),
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap,
             body_text,
         )
@@ -896,30 +828,23 @@ class SightlineOverlayWindow(QWidget):
         modal.deny_rect = deny_rect
         modal.approve_rect = approve_rect
 
-        # Deny button
-        painter.setPen(QPen(QColor("#EF4444"), 1.5))
-        painter.setBrush(QColor(127, 29, 29, 210))
-        painter.drawRoundedRect(
-            QRectF(deny_rect.x, deny_rect.y, deny_rect.width, deny_rect.height), 8.0, 8.0
-        )
-        painter.setPen(QColor("#FEE2E2"))
-        painter.drawText(
-            QRect(deny_rect.x, deny_rect.y, deny_rect.width, deny_rect.height),
-            Qt.AlignmentFlag.AlignCenter,
-            "Cancel  ·  Esc",
-        )
-
-        # Approve button
-        painter.setPen(QPen(QColor("#22C55E"), 1.5))
-        painter.setBrush(QColor(20, 83, 45, 220))
-        painter.drawRoundedRect(
-            QRectF(approve_rect.x, approve_rect.y, approve_rect.width, approve_rect.height),
-            8.0,
-            8.0,
-        )
-        painter.setPen(QColor("#DCFCE7"))
-        painter.drawText(
-            QRect(approve_rect.x, approve_rect.y, approve_rect.width, approve_rect.height),
-            Qt.AlignmentFlag.AlignCenter,
-            "Allow once  ·  Enter",
-        )
+        delete = re.search(r"\bdelete\b", f"{modal.title} {modal.action_summary}", re.I)
+        primary = ALERT if delete else ACCENTS["guide"]
+        for rect, caption, key, active in (
+            (deny_rect, "Cancel", "Esc", False),
+            (approve_rect, "Allow once", "Enter", True),
+        ):
+            painter.setPen(QPen(QColor(255, 255, 255, 36), 1))
+            painter.setBrush(QColor(primary if active else PANEL))
+            painter.drawRoundedRect(QRectF(rect.x, rect.y, rect.width, rect.height), 6, 6)
+            shortcut = QFont(list(MONO), 9)
+            caption += "  ·  "
+            width = body_fm.horizontalAdvance(caption)
+            key_width = QFontMetrics(shortcut).horizontalAdvance(key)
+            x = rect.center_x - (width + key_width) // 2
+            painter.setFont(body_font)
+            painter.setPen(QColor(INPUT if active else INK))
+            painter.drawText(QRect(x, rect.y, width, rect.height), Qt.AlignmentFlag.AlignVCenter, caption)
+            painter.setFont(shortcut)
+            painter.setPen(QColor(INPUT if active else MUTED))
+            painter.drawText(QRect(x + width, rect.y, key_width + 2, rect.height), Qt.AlignmentFlag.AlignVCenter, key)
