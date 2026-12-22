@@ -80,9 +80,12 @@ class OverlayIPCServer:
                     break
                 try:
                     payload = json.loads(line.decode("utf-8"))
-                except json.JSONDecodeError:
+                except (UnicodeDecodeError, json.JSONDecodeError):
                     continue
-                if payload.get("token") != self.auth_token:
+                if not isinstance(payload, dict):
+                    continue
+                tok = payload.get("token")
+                if not isinstance(tok, str) or not secrets.compare_digest(tok, self.auth_token):
                     logger.warning("Rejected overlay IPC message with invalid token")
                     continue
                 res = self._on_message(payload)
@@ -169,7 +172,9 @@ class OverlayIPCClient:
                     break
                 try:
                     msg = json.loads(line.decode("utf-8"))
-                except json.JSONDecodeError:
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    continue
+                if not isinstance(msg, dict):
                     continue
                 mtype = msg.get("type")
                 data = msg.get("data") or {}
@@ -186,6 +191,12 @@ class OverlayIPCClient:
             raise
         except Exception:
             logger.debug("Overlay IPC read loop ended", exc_info=True)
+        finally:
+            # Fail-safe: immediately deny any in-flight confirmation if overlay disconnects
+            for fut in self._pending_confirms.values():
+                if not fut.done():
+                    fut.set_result(False)
+            self._pending_confirms.clear()
 
     async def set_status(self, state: OverlayState, mode: str, text: str = "") -> None:
         await self._send("overlay.status", {"state": state.value, "mode": mode, "text": text})
