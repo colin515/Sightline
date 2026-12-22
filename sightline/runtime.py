@@ -111,26 +111,26 @@ class DesktopRuntime:
             )
             cancel_fut.result(timeout=1.5)
         except Exception:
-            pass
+            logger.warning("Could not cancel task at shutdown", exc_info=True)
         self._started = False
         if hasattr(self.llm, "aclose"):
             try:
                 fut = asyncio.run_coroutine_threadsafe(self.llm.aclose(), self._loop)  # type: ignore[attr-defined]
                 fut.result(timeout=2.0)
             except Exception:
-                pass
+                logger.warning("Runtime resource cleanup failed", exc_info=True)
         if hasattr(self.capturer, "close"):
             try:
                 self._loop.call_soon_threadsafe(self.capturer.close)  # type: ignore[attr-defined]
             except Exception:
-                pass
+                logger.warning("Runtime resource cleanup failed", exc_info=True)
         self._loop.call_soon_threadsafe(self._loop.stop)
         self._thread.join(timeout=3.0)
         if not self._thread.is_alive() and not self._loop.is_closed():
             try:
                 self._loop.close()
             except Exception:
-                pass
+                logger.warning("Runtime resource cleanup failed", exc_info=True)
 
     def set_mode(self, mode: OperationMode) -> None:
         self.mode = mode
@@ -148,8 +148,10 @@ class DesktopRuntime:
             task.cancel()
             try:
                 await task
-            except (asyncio.CancelledError, Exception):
-                pass
+            except asyncio.CancelledError:
+                logger.debug("Cancelled previous goal")
+            except Exception:
+                logger.warning("Previous goal failed during cancellation", exc_info=True)
         await self.overlay.clear_overlays()
         await self.overlay.set_status(OverlayState.STOPPED, self.mode.value, reason[:50])
 
@@ -215,8 +217,10 @@ class DesktopRuntime:
             prev.cancel()
             try:
                 await prev
-            except (asyncio.CancelledError, Exception):
-                pass
+            except asyncio.CancelledError:
+                logger.debug("Cancelled previous goal")
+            except Exception:
+                logger.warning("Previous goal failed during cancellation", exc_info=True)
         task = asyncio.create_task(self.agent.run(goal=goal, mode=mode))
         with self._task_lock:
             self._active_task = task

@@ -143,7 +143,8 @@ def test_confirmation_keys_and_click_through(qt_app):
     assert not answers and window._click_through
     QTest.keyClick(window._modal_surface, Qt.Key.Key_Escape)
     import time
-    window.apply_ipc_message(msg, now=time.monotonic()-1)
+
+    window.apply_ipc_message(msg, now=time.monotonic() - 1)
     QTest.keyClick(window._modal_surface, Qt.Key.Key_Return)
     assert answers == [False, True]
     window.close()
@@ -183,3 +184,60 @@ def test_monitor_layout(qt_app, scale):
         assert 0 <= card.x < card.right <= 2560 and 0 <= card.y < card.bottom <= 1440
         assert not any(card.intersects(other) for other in cards[:i] + targets)
     window.close()
+
+
+async def test_coordinate_click_respects_safety():
+    from sightline.simulator import SimWidget
+
+    desk = SimulatedDesktop(widgets=[SimWidget(1, "button", "Delete account", Rect(1200, 680, 160, 80))])
+    overlay = NullOverlayBridge()
+    agent = AgentLoop(
+        SightlineConfig(telemetry_enabled=False), ScriptedLLMClient([]), desk, desk, desk, overlay
+    )
+    command = parse_line("click 500 500")
+    status, *_ = await agent._execute_command(
+        command, OperationMode.DRIVE, desk.snapshot(), desk.capture()
+    )
+    assert status.startswith("denied:") and not desk.events_log
+    overlay.events.clear()
+    status, *_ = await agent._execute_command(
+        command, OperationMode.DRY_RUN, desk.snapshot(), desk.capture()
+    )
+    assert status == "dry_run_preview" and not desk.events_log
+    assert all(event["type"] != "confirm" for event in overlay.events)
+
+
+async def test_failed_instant_focus(monkeypatch):
+    desk = SimulatedDesktop()
+    monkeypatch.setattr(desk, "focus_window", lambda query: False)
+    agent = AgentLoop(
+        SightlineConfig(telemetry_enabled=False),
+        ScriptedLLMClient([]),
+        desk,
+        desk,
+        desk,
+        NullOverlayBridge(),
+    )
+    result = await agent.run("focus notepad", OperationMode.DRIVE)
+    assert result.status == "error" and result.summary == "focus_not_found"
+
+
+async def test_stream_recovery_discards_partial_input():
+    class Interrupted:
+        def __init__(self):
+            self.calls = []
+
+        async def stream_chat(self, **kwargs):
+            self.calls.append(kwargs["enable_thinking"])
+            if len(self.calls) == 1:
+                yield "click #"
+                raise OllamaError("disconnect")
+            yield 'done "Recovered"\n'
+
+    desk = SimulatedDesktop()
+    llm = Interrupted()
+    agent = AgentLoop(
+        SightlineConfig(telemetry_enabled=False), llm, desk, desk, desk, NullOverlayBridge()
+    )
+    result = await agent.run("inspect this page", OperationMode.DRIVE)
+    assert result.status == "done" and llm.calls == [False, True] and not desk.events_log

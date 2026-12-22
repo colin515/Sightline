@@ -74,3 +74,6 @@ Return code 10 for an incomplete runtime after app installation. Preserve partia
 
 ## DEC-015 • Input surfaces and geometry
 Keep the full desktop window transparent to input. Give the confirmation card and draggable pill separate small input windows. Reserve all visible targets before placing cards and bound each card to its own display.
+
+## DEC-016 • Test evidence
+Keep desktop scenes and hardware fixtures separate from measured test data. Run the full online install on a fresh Windows runner for manual dispatch or a commit marked [verify-runtime]. Verify the artifact hash, model tag, quantization, environment and Doctor report.

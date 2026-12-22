@@ -232,7 +232,7 @@ class Win32InputDriver:
         virtual_rect: Rect | None = None,
         enable_native: bool | None = None,
     ) -> None:
-        self.double_click_gap_s = double_click_gap_s
+        self.double_click_gap_s = max(0.0, double_click_gap_s)
         self.char_delay_s = char_delay_s
         self.clipboard_threshold = clipboard_threshold
         self._virtual_rect_override = virtual_rect
@@ -355,7 +355,13 @@ class Win32InputDriver:
                 self._make_mouse_event(0, 0, MOUSEEVENTF_LEFTUP),
             ]
         )
-        time.sleep(self.double_click_gap_s)
+        gap = self.double_click_gap_s
+        if sys.platform == "win32":
+            get_interval = ctypes.windll.user32.GetDoubleClickTime
+            get_interval.argtypes = []
+            get_interval.restype = wintypes.UINT
+            gap = min(gap, get_interval() / 2000)
+        time.sleep(gap)
         self._send_inputs(
             [
                 self._make_mouse_event(0, 0, MOUSEEVENTF_LEFTDOWN),
@@ -467,11 +473,13 @@ class Win32InputDriver:
         if (
             len(text) >= self.clipboard_threshold
             and "\n" not in text
+            and not (cancel_check and cancel_check())
             and self._clipboard_paste(text)
         ):
             if submit and not (cancel_check and cancel_check()):
                 time.sleep(0.025)
-                self.hotkey(["enter"])
+                if not (cancel_check and cancel_check()):
+                    self.hotkey(["enter"])
             return
 
         # Character-by-character UTF-16 SendInput with kill-switch polling
@@ -498,13 +506,16 @@ class Win32InputDriver:
                         vk=0, scan=unit, flags=KEYEVENTF_UNICODE | KEYEVENTF_KEYUP
                     )
                 )
-            self._send_inputs(events)
+            if self._send_inputs(events) != len(events):
+                self.last_uipi_blocked = True
+                return
             if self.char_delay_s > 0:
                 time.sleep(self.char_delay_s)
 
         if submit and not (cancel_check and cancel_check()):
             time.sleep(0.025)
-            self.hotkey(["enter"])
+            if not (cancel_check and cancel_check()):
+                self.hotkey(["enter"])
 
     def hotkey(self, keys: list[str]) -> None:
         """Press a key chord (e.g., ['ctrl', 'shift', 't']) and release in reverse order."""

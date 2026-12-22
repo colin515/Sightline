@@ -19,6 +19,7 @@ $ErrorActionPreference = "Stop"
 $failedSteps = @()
 $offlineCheck = $SkipOllamaInstall -and $SkipModelPull -and $SkipSttDownload
 $ProgressPreference = "SilentlyContinue"
+if (-not $offlineCheck) { Start-Transcript -Path (Join-Path $InstallDir "runtime-setup.log") -Force | Out-Null }
 
 function Write-Step {
     param([int]$Step, [int]$Total, [string]$Message)
@@ -112,7 +113,7 @@ if (Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue) {
             Write-Ok "Detected NVIDIA GPU: $gpuOut MB VRAM"
             $gpuDetected = $true
         }
-    } catch {}
+    } catch { Write-Warn "Hardware or port query failed: $_" }
 }
 if (-not $gpuDetected) {
     try {
@@ -152,7 +153,8 @@ if ($ollamaExe) {
             throw "Unexpected Ollama installer signature. Installation stopped."
         }
         Write-Host "  Installing Ollama silently..."
-        $proc = Start-Process -FilePath $ollamaInstaller -ArgumentList "/VERYSILENT", "/NORESTART" -Wait -PassThru
+        $proc = Start-Process -FilePath $ollamaInstaller -ArgumentList "/VERYSILENT", "/NORESTART" -PassThru
+        if (-not $proc.WaitForExit(300000)) { throw "Ollama installer timed out" }
         Remove-Item -Path $ollamaInstaller -Force -ErrorAction SilentlyContinue
         if ($proc.ExitCode -ne 0) {
             $failedSteps += "Ollama installer returned"
@@ -214,7 +216,7 @@ if ($ollamaExe -and -not $offlineCheck) {
                 $pids = ($listeners | Select-Object -ExpandProperty OwningProcess -Unique) -join ", "
                 Write-Warn "Port 11434 is currently held by PID(s): $pids. Stop conflicting process or restart Ollama."
             }
-        } catch {}
+        } catch { Write-Warn "Hardware or port query failed: $_" }
     }
 }
 

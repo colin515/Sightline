@@ -138,3 +138,6 @@ Runtime failures propagate to Setup. Added Windows JUnit and coverage retention,
 
 ## Desktop milestone
 Added shared theme, Settings tabs, tray SVG states, keyboard confirmation, separate input regions, physical geometry and clustered target tests. Fixed Windows run 51017827941 collection failure (bench import) with explicit pytest root. Linux without injected PYTHONPATH: 324 passed, 1 skipped.
+
+## Verification and previews
+Windows run 51018586325 built and installed the app, executed offline diagnostics and simulation, then uninstalled it. Checked ten Qt renders, corrected overdraw on the DPI sheet, tab mnemonics and arrow clearance. Linux reports in docs/verification record 328 passes and one Windows skip. Added coordinate-click safety, cancellation and stream recovery regressions.

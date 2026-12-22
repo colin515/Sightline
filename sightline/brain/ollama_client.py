@@ -115,8 +115,8 @@ class OllamaClient:
                 probe = await client.get("/api/tags", timeout=1.0)
                 if probe.status_code == 200:
                     return True
-            except Exception:
-                pass
+            except httpx.HTTPError as exc:
+                logger.debug("Ollama unavailable on probe: %s", exc)
 
             binary = find_ollama_binary()
             if not binary:
@@ -150,8 +150,8 @@ class OllamaClient:
                     if resp.status_code == 200:
                         logger.info("Recovered local Ollama service automatically.")
                         return True
-                except Exception:
-                    pass
+                except httpx.HTTPError as exc:
+                    logger.debug("Waiting for Ollama: %s", exc)
                 await asyncio.sleep(0.4)
             return False
 
@@ -288,6 +288,7 @@ class OllamaClient:
                     f"Cannot reach local Ollama at {self.config.base_url}: {exc}"
                 ) from exc
             except httpx.HTTPError as exc:
+                stats.total_ms = (time.perf_counter()-t0)*1000
                 stats.truncated = yielded_any
                 if attempt == 0 and not yielded_any:
                     logger.warning("Transient Ollama HTTP error, retrying once: %s", exc)

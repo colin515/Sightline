@@ -1,0 +1,98 @@
+{
+  "min_theme_text_contrast": 6.55,
+  "1": {
+    "cards": 7,
+    "intersections": 0,
+    "clipped_cards": 0
+  },
+  "01_guide_mode_crowded.png": [
+    1440,
+    900,
+    247
+  ],
+  "2": {
+    "cards": 1,
+    "intersections": 0,
+    "clipped_cards": 0
+  },
+  "02_dry_run_preview.png": [
+    1440,
+    900,
+    166
+  ],
+  "3": {
+    "cards": 1,
+    "intersections": 0,
+    "clipped_cards": 0
+  },
+  "03_drive_mode_active.png": [
+    1440,
+    900,
+    164
+  ],
+  "4": {
+    "cards": 0,
+    "intersections": 0,
+    "clipped_cards": 0
+  },
+  "04_safety_confirm_modal.png": [
+    1440,
+    900,
+    184
+  ],
+  "9": {
+    "cards": 12,
+    "intersections": 0,
+    "clipped_cards": 0
+  },
+  "09_collision_stress_test.png": [
+    1440,
+    900,
+    219
+  ],
+  "05_settings_model_vram.png": [
+    820,
+    552,
+    105
+  ],
+  "06_settings_voice_hotkeys.png": [
+    820,
+    552,
+    83
+  ],
+  "07_onboarding_doctor.png": [
+    940,
+    620,
+    158
+  ],
+  "dpi1": {
+    "cards": 1,
+    "intersections": 0,
+    "clipped_cards": 0
+  },
+  "dpi1.25": {
+    "cards": 1,
+    "intersections": 0,
+    "clipped_cards": 0
+  },
+  "dpi1.5": {
+    "cards": 1,
+    "intersections": 0,
+    "clipped_cards": 0
+  },
+  "dpi2": {
+    "cards": 1,
+    "intersections": 0,
+    "clipped_cards": 0
+  },
+  "08_dpi_scaling_matrix.png": [
+    2000,
+    520,
+    140
+  ],
+  "10_test_results_dashboard.png": [
+    1100,
+    590,
+    88
+  ]
+}

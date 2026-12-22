@@ -182,6 +182,51 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  runtime-acceptance:
+    name: Online installer and model verification
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[verify-runtime]')
+    needs: windows-ci
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SightlineSetup-Windows-x64
+          path: package
+      - name: Install with runtime and check Ollama, Parakeet and Doctor
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:LOCALAPPDATA 'Sightline'
+          $log = Join-Path $env:RUNNER_TEMP 'setup.log'
+          $expected = ((Get-Content package/SHA256SUMS.txt -Raw) -split '\s+')[0]
+          if ((Get-FileHash package/SightlineSetup.exe).Hash -ne $expected) { throw 'Wrong installer hash' }
+          $proc = Start-Process package/SightlineSetup.exe -PassThru -ArgumentList @(
+            '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES','/TASKS=setup_runtime',"/LOG=$log"
+          )
+          if (-not $proc.WaitForExit(1500000)) { throw 'Installer timeout' }
+          $report = Join-Path $dir 'install-doctor.json'
+          if (Test-Path "$dir\runtime-setup.log") { Get-Content "$dir\runtime-setup.log" -Tail 50 }
+          if (Test-Path $report) { Get-Content $report }
+          if ($proc.ExitCode -ne 0) {
+            Get-Content $log -Tail 24
+            throw "Installer failed with $($proc.ExitCode)"
+          }
+          $doctor = Get-Content $report -Raw | ConvertFrom-Json
+          if (-not $doctor.ok) { throw 'Online Doctor failed' }
+          foreach ($key in 'OLLAMA_KV_CACHE_TYPE','OLLAMA_NUM_PARALLEL','OLLAMA_MAX_LOADED_MODELS') {
+            $target = if ($key -eq 'OLLAMA_KV_CACHE_TYPE') { 'q4_0' } else { '1' }
+            if ([Environment]::GetEnvironmentVariable($key,'User') -ne $target) { throw "Wrong $key" }
+          }
+          $models = (Invoke-RestMethod http://127.0.0.1:11434/api/tags).models
+          $qwen = $models | Where-Object name -eq 'qwen3.5:9b'
+          if ($qwen.details.quantization_level -ne 'Q4_K_M') { throw 'Unexpected model or quantization' }
+          $qwen | ConvertTo-Json
+          foreach ($file in 'encoder-model.int8.onnx','decoder_joint-model.int8.onnx','config.json','vocab.txt') {
+            if (-not (Test-Path "$dir\models\stt\parakeet-tdt-0.6b-v3\$file")) { throw "Missing $file" }
+          }
+          Write-Host 'Online installer acceptance passed'
+
   publish-release:
     name: Publish GitHub Release (v* tags)
     needs: windows-ci

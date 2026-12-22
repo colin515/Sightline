@@ -367,7 +367,7 @@ class PushToTalkRecorder:
             try:
                 self._on_start()
             except Exception:
-                pass
+                logger.warning("Audio stream cleanup failed", exc_info=True)
         return True
 
     def stop(self) -> np.ndarray:
@@ -383,7 +383,7 @@ class PushToTalkRecorder:
                 stream.stop()
                 stream.close()
             except Exception:
-                pass
+                logger.warning("Audio stream cleanup failed", exc_info=True)
         if not chunks:
             return np.zeros(0, dtype=np.float32)
         samples: np.ndarray = np.concatenate(chunks).astype(np.float32)

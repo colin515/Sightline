@@ -113,3 +113,50 @@ sightline simulate --headless
 - [`docs/FREEFALL_AUDIT.md`](docs/FREEFALL_AUDIT.md) — Reverse-engineering audit of Freefall v0.3.0.
 - [`DECISIONS.md`](DECISIONS.md) — Autonomous engineering decisions log.
 - [`PROGRESS.md`](PROGRESS.md) — Live phase status, benchmarks, and CI history.
+
+
+## Rendered previews and verification
+
+These are PySide6 offscreen renders. The file browser is a test scene. The Doctor and Settings screens use an illustrative RTX 3060 Ti fixture. The DPI sheet uses Qt device pixel ratios with a simulated left display. Confirm native mixed-DPI placement on your own monitors.
+
+Run `python -m scripts.verify` and then `python -m scripts.capture_all_previews` from the project root with `QT_QPA_PLATFORM=offscreen`. The [reports](docs/verification/) include Linux JUnit, coverage, tool output, timings and card bounds checks. Windows runs upload separate verification reports and an installer. Manual workflow dispatch also runs an online installation on a fresh runner and downloads both models.
+
+### Guide mode crowded
+
+![Guide mode crowded](docs/previews/01_guide_mode_crowded.png)
+
+### Dry run preview
+
+![Dry run preview](docs/previews/02_dry_run_preview.png)
+
+### Drive mode active
+
+![Drive mode active](docs/previews/03_drive_mode_active.png)
+
+### Safety confirm modal
+
+![Safety confirm modal](docs/previews/04_safety_confirm_modal.png)
+
+### Settings model VRAM
+
+![Settings model VRAM](docs/previews/05_settings_model_vram.png)
+
+### Settings voice hotkeys
+
+![Settings voice hotkeys](docs/previews/06_settings_voice_hotkeys.png)
+
+### Onboarding doctor
+
+![Onboarding doctor](docs/previews/07_onboarding_doctor.png)
+
+### DPI scaling matrix
+
+![DPI scaling matrix](docs/previews/08_dpi_scaling_matrix.png)
+
+### Collision stress test
+
+![Collision stress test](docs/previews/09_collision_stress_test.png)
+
+### Test results dashboard
+
+![Test results dashboard](docs/previews/10_test_results_dashboard.png)

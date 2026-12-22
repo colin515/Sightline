@@ -12,7 +12,7 @@ QWidget { color: #F5F8FD; font: 14px "Segoe UI Variable", "Segoe UI", "DejaVu Sa
 QLabel { background: transparent; }
 QLabel#title { font-size: 24px; font-weight: 600; }
 QLabel#hint { color: #B6C4D6; }
-QLabel#badge { padding: 10px; color: #90DEFF; background: #142F42; border-radius: 6px; }
+QLabel#badge { min-height: 21px; padding: 8px; color: #90DEFF; background: #142F42; border-radius: 6px; }
 QLineEdit, QComboBox, QTextEdit, QAbstractItemView, QKeySequenceEdit {
  background: #101721; border: 1px solid #435369; border-radius: 6px; padding: 8px;
  selection-background-color: #29587C; }

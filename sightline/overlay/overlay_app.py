@@ -355,7 +355,7 @@ class SightlineOverlayWindow(QWidget):
             item_id = str(data.get("id", f"item-{len(self._items) + 1}"))
             kind = str(data.get("kind", "box"))
             text = str(data.get("text", ""))
-            is_dashed = bool(data.get("dashed", False)) or text.upper().startswith("[DRY-RUN]")
+            is_dashed = bool(data.get("dashed", False)) or text.upper().startswith(("[DRY-RUN]", "DRY-RUN:"))
             default_dur = 650 if kind == "ripple" else 6000
             item = OverlayItem(
                 item_id=item_id,
@@ -452,6 +452,7 @@ class SightlineOverlayWindow(QWidget):
                     screen_bounds=local_bounds,
                     occupied=occupied,
                     target_rect=t_rect,
+                    gap=68 if t_rect else 14,
                 )
                 item.placed_card_rect = placed
                 occupied.append(placed.expanded(6))

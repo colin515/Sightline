@@ -277,7 +277,7 @@ class SettingsDialog(QDialog):
         form.addRow("Default Mode:", self.mode_box)
 
         form.addRow(QLabel("Double-tap Esc to stop Sightline at any time."))
-        form = page("Model & VRAM")
+        form = page("Model && VRAM")
         self.model_edit = QLineEdit(config.ollama.model)
         form.addRow("Ollama Model:", self.model_edit)
 
@@ -306,7 +306,7 @@ class SettingsDialog(QDialog):
         vram_btn = QPushButton("Check VRAM")
         vram_btn.clicked.connect(lambda _checked=False: self.refresh_vram_status())
         form.addRow("", vram_btn)
-        form = page("Voice & Hotkeys")
+        form = page("Voice && Hotkeys")
         form.addRow("Push to talk", self.hotkey_edit)
         self.recorder = QKeySequenceEdit()
         self.recorder.setMaximumSequenceLength(1)
@@ -378,7 +378,8 @@ class SettingsDialog(QDialog):
             (c for c in report.checks if c.name.startswith("Local Model")),
             None,
         )
-        ollama_part = f" | {model_chk.detail}" if model_chk is not None else ""
+        service=next((c for c in report.checks if c.name.startswith("Ollama Service")),None)
+        ollama_part = f" | {model_chk.detail}" if model_chk else f" | {service.detail}" if service else ""
         self.vram_label.setText(
             f"{gpu_part}{ollama_part} — KV cache target: {self.config.ollama.expected_kv_cache_type}"
         )

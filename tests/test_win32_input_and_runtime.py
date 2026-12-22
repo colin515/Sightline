@@ -527,3 +527,13 @@ def test_swiss_unicode_scan_units() -> None:
     driver.type_text(text, submit=True)
     assert [batch[0].union.ki.wScan for batch in batches[:-2]] == list(map(ord, text))
     assert batches[-1][0].union.ki.wVk == resolve_vk("enter")
+
+
+def test_cancel_before_paste_and_partial_input_stop_submit(monkeypatch) -> None:
+    driver,batches=_recording_driver(clipboard_threshold=5)
+    monkeypatch.setattr(driver,"_clipboard_paste",lambda _:pytest.fail("paste after stop"))
+    driver.type_text("cancelled",submit=True,cancel_check=lambda:True)
+    assert not batches
+    monkeypatch.setattr(driver,"_send_inputs",lambda events:batches.append(events) or 0)
+    driver.type_text("äöü",submit=True)
+    assert len(batches)==1 and driver.last_uipi_blocked

@@ -307,6 +307,14 @@ class AgentLoop:
             mapper = CoordinateMapper(frame.monitor, frame.model_width, frame.model_height)
             space = CoordinateSpace(cmd.args.get("space", self.config.ollama.coordinate_space.value))
             pt = mapper.to_physical(float(cmd.args["x"]), float(cmd.args["y"]), space)
+            if cmd.verb in ("click","double_click"):
+                candidates = [e for e in snapshot.elements if e.rect.contains(*pt)]
+                if candidates:
+                    hit = min(candidates, key=lambda e:e.rect.area)
+                    live = self.uia.reverify_element(hit)
+                    if live is None or not live.rect.contains(*pt):
+                        return (None,None,True)
+                    return (pt,live,False)
             return (pt, None, False)
         return (None, None, False)
 
@@ -354,7 +362,7 @@ class AgentLoop:
         if verdict.denied:
             return (f"denied:{verdict.reason}", target_pt, target_el)
 
-        if verdict.requires_confirmation:
+        if verdict.requires_confirmation and mode != OperationMode.DRY_RUN:
             await self.overlay.set_status(OverlayState.CONFIRM, mode.value, verdict.reason)
             approved = await self.overlay.request_confirmation(
                 title="Confirm Action",
@@ -622,11 +630,11 @@ class AgentLoop:
             executed: list[str] = []
             for cmd in instant_cmds:
                 status, _, _ = await self._execute_command(cmd, active_mode, uia_snap, frame)
-                if status.startswith("denied:"):
-                    await self.overlay.set_status(OverlayState.IDLE, active_mode.value, "")
+                if status not in {"ok","dry_run_preview"}:
+                    await self.overlay.set_status(OverlayState.ERROR, active_mode.value, status[:60])
                     res = TaskResult(
-                        status="denied",
-                        summary=status.split(":", 1)[1],
+                        status="denied" if status.startswith("denied:") else "error",
+                        summary=status.removeprefix("denied:"),
                         mode=active_mode,
                         used_instant_router=True,
                         actions_run=executed,
@@ -655,6 +663,7 @@ class AgentLoop:
         feedback_notes: list[str] = []
         turn_records: list[TurnRecord] = []
         enable_thinking = is_complex_multi_step_goal(goal)
+        stream_retried = False
         consecutive_noops = 0
 
         for turn_idx in range(self.config.safety.max_turns):
@@ -933,6 +942,13 @@ class AgentLoop:
 
                 turn_rec.llm_total_ms = (time.perf_counter() - t_llm) * 1000.0
             except Exception as exc:
+                from sightline.brain.ollama_client import OllamaError
+                if (isinstance(exc, OllamaError) and not stream_retried and not actions_this_turn
+                        and turn_idx+1 < self.config.safety.max_turns and not self.kill_switch.is_triggered):
+                    stream_retried = True
+                    enable_thinking = True
+                    feedback_notes.append("Stream interrupted. Re-evaluate the new screen and emit a complete line.")
+                    continue
                 await self.overlay.set_status(OverlayState.ERROR, active_mode.value, str(exc)[:60])
                 res = TaskResult(
                     status="error",
