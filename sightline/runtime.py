@@ -119,6 +119,11 @@ class DesktopRuntime:
                 fut.result(timeout=2.0)
             except Exception:
                 pass
+        if hasattr(self.capturer, "close"):
+            try:
+                self._loop.call_soon_threadsafe(self.capturer.close)  # type: ignore[attr-defined]
+            except Exception:
+                pass
         self._loop.call_soon_threadsafe(self._loop.stop)
         self._thread.join(timeout=3.0)
         if not self._thread.is_alive() and not self._loop.is_closed():

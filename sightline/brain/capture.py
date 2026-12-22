@@ -219,6 +219,19 @@ class MssScreenCapturer:
             self._tls.sct = sct
         return sct
 
+    def _reset_mss(self) -> None:
+        sct = getattr(self._tls, "sct", None)
+        if sct is not None:
+            try:
+                sct.close()
+            except Exception:
+                pass
+            self._tls.sct = None
+
+    def close(self) -> None:
+        """Close the thread-local mss capture handle if open."""
+        self._reset_mss()
+
     def list_monitors(self) -> list[MonitorInfo]:
         return list_monitors()
 
@@ -229,14 +242,26 @@ class MssScreenCapturer:
     ) -> ScreenFrame:
         monitors = self.list_monitors()
         mon = monitors[monitor_index] if 0 <= monitor_index < len(monitors) else monitors[0]
-        sct = self._get_mss()
         region = {
             "left": mon.rect.x,
             "top": mon.rect.y,
             "width": mon.rect.width,
             "height": mon.rect.height,
         }
-        raw = sct.grab(region)
+        try:
+            raw = self._get_mss().grab(region)
+        except Exception:
+            # Recover once from monitor hot-plug, DPI/resolution switch, or RDP/lock-screen reset
+            self._reset_mss()
+            monitors = self.list_monitors()
+            mon = monitors[monitor_index] if 0 <= monitor_index < len(monitors) else monitors[0]
+            region = {
+                "left": mon.rect.x,
+                "top": mon.rect.y,
+                "width": mon.rect.width,
+                "height": mon.rect.height,
+            }
+            raw = self._get_mss().grab(region)
         img = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
         self._frame_seq += 1
         frame = encode_frame(

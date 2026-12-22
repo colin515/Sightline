@@ -294,7 +294,40 @@ async def run_doctor(config: SightlineConfig | None = None, offline: bool = Fals
                 )
             )
 
-    # 7. PySide6 GUI & Windows UIA readiness
+    # 7. Disk space check (~10 GB needed for qwen3.5:9b + Parakeet V3 ONNX)
+    try:
+        probe_path = cfg.data_dir
+        while not probe_path.exists() and probe_path.parent != probe_path:
+            probe_path = probe_path.parent
+        usage = shutil.disk_usage(probe_path)
+        free_gb = usage.free / (1024**3)
+        if free_gb >= 10.0:
+            disk_status = "ok"
+            disk_hint = ""
+        elif free_gb >= 1.0:
+            disk_status = "warn"
+            disk_hint = "At least 10 GB free disk space is recommended for qwen3.5:9b + Parakeet V3."
+        else:
+            disk_status = "fail"
+            disk_hint = "Critically low disk space (<1 GB free); free up space before running models."
+        report.checks.append(
+            DiagnosticCheck(
+                name="Disk Space",
+                status=disk_status,
+                detail=f"{free_gb:.1f} GB free at {probe_path}",
+                fix_hint=disk_hint,
+            )
+        )
+    except OSError as exc:
+        report.checks.append(
+            DiagnosticCheck(
+                name="Disk Space",
+                status="warn",
+                detail=f"Disk space probe unavailable ({exc})",
+            )
+        )
+
+    # 8. PySide6 GUI & Windows UIA readiness
     has_pyside = importlib.util.find_spec("PySide6") is not None
     report.checks.append(
         DiagnosticCheck(

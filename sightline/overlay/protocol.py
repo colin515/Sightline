@@ -17,6 +17,9 @@ logger = logging.getLogger(__name__)
 MessageHandler = Callable[[dict[str, Any]], Awaitable[None] | None]
 
 
+MAX_IPC_LINE_BYTES = 256 * 1024
+
+
 class OverlayIPCServer:
     """Loopback-only TCP JSON-lines server hosted by the Overlay process."""
 
@@ -38,7 +41,9 @@ class OverlayIPCServer:
         self.bound_port: int = port
 
     async def start(self) -> int:
-        self._server = await asyncio.start_server(self._handle_client, self.host, self.port)
+        self._server = await asyncio.start_server(
+            self._handle_client, self.host, self.port, limit=MAX_IPC_LINE_BYTES
+        )
         sockets = self._server.sockets
         if sockets:
             self.bound_port = int(sockets[0].getsockname()[1])
@@ -115,6 +120,8 @@ class OverlayIPCClient:
         on_stop: Callable[[str], None] | None = None,
         on_mode_change: Callable[[str], None] | None = None,
     ) -> None:
+        if host not in ("127.0.0.1", "::1", "localhost"):
+            raise ValueError("OverlayIPCClient must connect to loopback only")
         self.host = host
         self.port = port
         self.auth_token = auth_token
@@ -125,16 +132,27 @@ class OverlayIPCClient:
         self._read_task: asyncio.Task[None] | None = None
         self._pending_confirms: dict[str, asyncio.Future[bool]] = {}
 
+    @property
+    def is_connected(self) -> bool:
+        return self._writer is not None and not self._writer.is_closing()
+
     async def connect(self, timeout: float = 3.0) -> bool:
         try:
             self._reader, self._writer = await asyncio.wait_for(
-                asyncio.open_connection(self.host, self.port), timeout=timeout
+                asyncio.open_connection(self.host, self.port, limit=MAX_IPC_LINE_BYTES),
+                timeout=timeout,
             )
             self._read_task = asyncio.create_task(self._read_loop())
             return True
         except Exception as exc:
             logger.warning("Overlay IPC connect failed (%s:%s): %s", self.host, self.port, exc)
             return False
+
+    def _fail_pending_confirms(self) -> None:
+        for fut in self._pending_confirms.values():
+            if not fut.done():
+                fut.set_result(False)
+        self._pending_confirms.clear()
 
     async def close(self) -> None:
         if self._read_task is not None:
@@ -151,17 +169,26 @@ class OverlayIPCClient:
             except Exception:
                 pass
             self._writer = None
-        for fut in self._pending_confirms.values():
-            if not fut.done():
-                fut.set_result(False)
-        self._pending_confirms.clear()
+        self._fail_pending_confirms()
 
-    async def _send(self, msg_type: str, data: dict[str, Any]) -> None:
-        if self._writer is None:
-            return
+    async def _send(self, msg_type: str, data: dict[str, Any]) -> bool:
+        if self._writer is None or self._writer.is_closing():
+            return False
         frame = {"token": self.auth_token, "type": msg_type, "data": data}
-        self._writer.write((json.dumps(frame, ensure_ascii=False) + "\n").encode("utf-8"))
-        await self._writer.drain()
+        try:
+            self._writer.write((json.dumps(frame, ensure_ascii=False) + "\n").encode("utf-8"))
+            await self._writer.drain()
+            return True
+        except (ConnectionError, OSError) as exc:
+            logger.warning("Overlay IPC send failed (%s): %s", msg_type, exc)
+            writer = self._writer
+            self._writer = None
+            try:
+                writer.close()
+            except Exception:
+                pass
+            self._fail_pending_confirms()
+            return False
 
     async def _read_loop(self) -> None:
         assert self._reader is not None
@@ -193,10 +220,7 @@ class OverlayIPCClient:
             logger.debug("Overlay IPC read loop ended", exc_info=True)
         finally:
             # Fail-safe: immediately deny any in-flight confirmation if overlay disconnects
-            for fut in self._pending_confirms.values():
-                if not fut.done():
-                    fut.set_result(False)
-            self._pending_confirms.clear()
+            self._fail_pending_confirms()
 
     async def set_status(self, state: OverlayState, mode: str, text: str = "") -> None:
         await self._send("overlay.status", {"state": state.value, "mode": mode, "text": text})
@@ -318,13 +342,13 @@ class OverlayIPCClient:
         reason: str,
         timeout_s: float = 45.0,
     ) -> bool:
-        if self._writer is None:
+        if not self.is_connected:
             return False
         req_id = uuid.uuid4().hex[:10]
         loop = asyncio.get_running_loop()
         fut: asyncio.Future[bool] = loop.create_future()
         self._pending_confirms[req_id] = fut
-        await self._send(
+        sent = await self._send(
             "overlay.confirm",
             {
                 "request_id": req_id,
@@ -334,6 +358,9 @@ class OverlayIPCClient:
                 "timeout_s": timeout_s,
             },
         )
+        if not sent:
+            self._pending_confirms.pop(req_id, None)
+            return False
         try:
             return await asyncio.wait_for(fut, timeout=timeout_s)
         except TimeoutError:

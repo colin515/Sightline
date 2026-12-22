@@ -10,8 +10,8 @@ Sightline sees your screen, reads the Windows UI Automation accessibility tree, 
 
 ## One-Click Install (Windows 10 / 11 x64)
 
-1. Download **`SightlineSetup.exe`** (and optional `SHA256SUMS.txt`) from the latest [GitHub Release](https://github.com/colin515/Sightline/releases) or the latest green **`Windows Build, Test & Installer`** run in [GitHub Actions](https://github.com/colin515/Sightline/actions) (`SightlineSetup-Windows-x64` artifact).
-2. Run **`SightlineSetup.exe`** — zero manual terminal setup required. It automatically:
+1. Download **`SightlineSetup.exe`** (and optional `SHA256SUMS.txt`) from the latest [GitHub Release (`v0.1.1`)](https://github.com/colin515/Sightline/releases/latest) or the latest green **`Windows Build, Test & Installer`** run in [GitHub Actions](https://github.com/colin515/Sightline/actions) (`SightlineSetup-Windows-x64` artifact).
+2. Run **`SightlineSetup.exe`** (English & German installer UI, MIT licensed) — zero manual terminal setup required. It automatically:
    - Installs standalone **`Sightline.exe`** (GUI tray + overlay) and **`SightlineCLI.exe`** (console diagnostics/CLI) to `%LocalAppData%\Sightline` (no Python required, full CPU Voice STT bundled) + Start Menu & optional Desktop/Startup shortcuts.
    - Detects your NVIDIA GPU & VRAM (`nvidia-smi` / WMI) and checks available disk space (~10 GB recommended).
    - Silently installs **Ollama for Windows** if not already installed.
@@ -31,16 +31,16 @@ Sightline sees your screen, reads the Windows UI Automation accessibility tree, 
 
 ```mermaid
 flowchart LR
-    Voice["Push-to-Talk (Ctrl+Space)<br/>Parakeet V3 ONNX (CPU) / faster-whisper"] --> Instant["InstantRouter<br/>110+ EN & DE/CH Zero-LLM Commands (<1 ms)"]
+    Voice["Push-to-Talk (Ctrl+Space)<br/>Parakeet V3 ONNX (CPU) / faster-whisper"] --> Instant["InstantRouter<br/>130+ EN & DE/CH Zero-LLM, Zero-Capture (<1 ms)"]
     Voice -. "Speculative Warm-Up" .-> Ollama["Local Ollama<br/>qwen3.5:9b (Q4_K_M + q4_0 KV)"]
-    Instant -- "Matched" --> Safety["Hardcoded SafetyGate<br/>Modes + Shell/Homoglyph Defense + Double-Esc"]
-    Instant -- "Complex Goal" --> Loop["AgentLoop Orchestrator<br/>1-Turn Guide + Multi-Step think=True"]
-    Capture["Screen Capture (mss)<br/>1280px Downscale (~7.5 ms) + Diff + Password Mask"] --> Loop
+    Instant -- "Matched" --> Safety["Hardcoded SafetyGate<br/>Modes + LOLBin/Shell/Homoglyph Defense + Double-Esc"]
+    Instant -- "Complex Goal" --> Loop["AgentLoop Orchestrator<br/>Turn-0 UIA Reuse + 1-Turn Guide + think=True"]
+    Capture["Screen Capture (mss)<br/>1280px (~7.5 ms) + Hot-Plug Retry + Password Mask"] --> Loop
     UIA["Windows UIA Tree (#1..#N)<br/>Focus + Qwen3 Token Sanitizer + Pre-Click Re-Verify"] --> Loop
     Loop <--> Ollama
-    Ollama -- "Streaming Tokens" --> Parser["StreamingLineParser<br/>14 Strict Verbs + norm1000"]
+    Ollama -- "Streaming Tokens" --> Parser["StreamingLineParser<br/>14 Strict Verbs + norm1000 + Paths"]
     Parser --> Safety
-    Safety -- "Approved Input" --> Win32["Win32 SendInput + UIA Background<br/>64-Bit Clipboard + Calibrated Double-Click + DPI Aware"]
+    Safety -- "Approved Input" --> Win32["Win32 SendInput + Strict UIA Background<br/>100% 64-Bit ctypes + Clipboard Retry + UIPI Guidance"]
     Safety -- "Annotations / Ripples / Confirm Card" --> Overlay["PySide6 Click-Through Overlay<br/>WDA_EXCLUDEFROMCAPTURE + Hot-Plug Monitor Sync"]
     Win32 --> Verifier["DiffVerifier<br/>UIA Hash + Crop & Frame Diff -> think=True"]
     Verifier --> Loop
@@ -56,7 +56,7 @@ flowchart LR
 | **KV Cache (`num_ctx=8192`)** | ~0.5–0.8 GB VRAM | `OLLAMA_KV_CACHE_TYPE=q4_0`, `OLLAMA_NUM_PARALLEL=1`, `OLLAMA_MAX_LOADED_MODELS=1` (checked via env + Windows `HKCU\Environment`) |
 | **Adaptive Thinking Latency** | Fast turns vs Recovery | `think: false` (`temperature=0.1`) for snappy single-step actions + 1-turn Guide Mode auto-completion; automatically enables `think: true` for multi-step chains and `DiffVerifier` recovery |
 | **Speech-to-Text (Parakeet TDT 0.6B v3)** | **0 MB VRAM** (~0.7 GB RAM) | Strictly `CPUExecutionProvider` on your CPU (background preloaded when installed locally) with automatic load & runtime fallback to `faster-whisper` int8 CPU |
-| **Display & DPI** | Any resolution / 100%–200% DPI | `PER_MONITOR_AWARE_V2` manifest, 2560×1440 → 1280×720 in **~7.5 ms** on Windows, bidirectional `norm1000` ↔ physical multi-monitor coordinates, dynamic hot-plug monitor sync |
+| **Display & DPI** | Any resolution / 100%–200% DPI | `PER_MONITOR_AWARE_V2` manifest, 2560×1440 → 1280×720 in **~7.5 ms** on Windows, automatic `mss` hot-plug recovery, bidirectional `norm1000` ↔ physical multi-monitor coordinates |
 
 ---
 
@@ -64,10 +64,10 @@ flowchart LR
 
 See [`docs/FREEFALL_AUDIT.md`](docs/FREEFALL_AUDIT.md) for the full technical breakdown. Highlights:
 
-- **First-Class Windows Native GUI & Overlays:** Freefall's Windows client is a headless dry-run CLI with no screen drawing ("macOS only") and auto-denies all confirmations. Sightline ships a full PySide6 click-through multi-monitor overlay (`WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE` + `WDA_EXCLUDEFROMCAPTURE` so captures never see Sightline's own UI), dashed amber Dry-Run previews, animated click ripples, 350 ms anti-typeahead interactive confirmation modals, system tray, and working **Drive** mode.
-- **Always-On Windows UIA + Pre-Click Re-Verification:** Extracts prioritized `#1..#N` UIA elements across all modes, supports `click #id right`, `double_click #id`, and `type "..." submit=true target=#id`, re-verifies bounds before acting, and falls back to verified-center `SendInput` when custom Chromium/Electron widgets lack `InvokePattern`.
-- **Eliminates Missed Clicks, Broken Double-Clicks & Unsubmitted Forms:** Calibrated 45 ms Win32 `SendInput` double-clicks, PTT modifier-release guards, exact notch scrolling (fixing Freefall's 3× Python scroll bug), 64-bit-safe clipboard paste with save/restore for long text, synthetic `SIGHTLINE_INPUT_TAG` hotkey exclusion, and post-action **`DiffVerifier`** (UIA tree hash + local target crop diff + global frame diff + spatial oscillation breaker).
-- **Hardened Against Windows Shell Obfuscation, Homoglyphs & Webpage Prompt Injection:** De-obfuscates `^` carets, PowerShell backticks, quote concatenation (`'Remove'+'-Item'`), `-EncodedCommand`, split-typed commands across turns, folds Cyrillic/Greek homoglyphs (`Dеlеtе Account`, `rм -rf`), neutralizes Qwen3 `<|im_start|>`/`<|im_end|>` token smuggling, protects EN + German/Swiss-German destructive UI actions, masks UIA `IsPassword` rectangles in screenshots, and rejects overlay phishing text.
+- **First-Class Windows Native GUI & Overlays:** Freefall's Windows client is a headless dry-run CLI with no screen drawing ("macOS only") and auto-denies all confirmations. Sightline ships a full PySide6 click-through multi-monitor overlay (`WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE` + `WDA_EXCLUDEFROMCAPTURE` so captures never see Sightline's own UI), dashed amber Dry-Run previews, animated click ripples, 350 ms anti-typeahead interactive confirmation modals, system tray (double-click to open Command Palette), live hotkey reloading, and working **Drive** mode.
+- **Always-On Windows UIA + Pre-Click Re-Verification:** Extracts prioritized `#1..#N` UIA elements across all modes, reuses the initial snapshot on turn 0 (saving ~50–150 ms per VLM task), skips screen capture altogether on coordinate-free instant commands, supports `click #id right`, `double_click #id`, and `type "..." submit=true target=#id`, re-verifies bounds before acting, and enforces strict non-hijacking cursor isolation in **Background** mode.
+- **Eliminates Missed Clicks, Broken Double-Clicks & Unsubmitted Forms:** Calibrated 45 ms Win32 `SendInput` double-clicks, PTT modifier-release guards, exact notch scrolling (fixing Freefall's 3× Python scroll bug), 100% 64-bit-safe Win32 ctypes & 4-attempt clipboard retry with save/restore for long text, CRLF/Tab/UTF-16 emoji typing, immediate Windows UIPI Administrator guidance, synthetic `SIGHTLINE_INPUT_TAG` hotkey exclusion, and post-action **`DiffVerifier`** (UIA tree hash + local target crop diff + global frame diff + spatial oscillation breaker).
+- **Hardened Against Windows Shell Obfuscation, LOLBins, Homoglyphs & Webpage Prompt Injection:** De-obfuscates `^` carets, PowerShell backticks, quote concatenation (`'Remove'+'-Item'`), `-EncodedCommand`, Windows LOLBins (`certutil -urlcache`, `bitsadmin /transfer`, `net user /delete`, `takeown /f`), split-typed commands across turns, folds Cyrillic/Greek homoglyphs (`Dеlеtе Account`, `rм -rf`), neutralizes Qwen3 `<|im_start|>`/`<|im_end|>` token smuggling, protects EN + German/Swiss-German destructive UI actions, masks UIA `IsPassword` rectangles in screenshots, redacts Bearer/GitHub/JWT secrets from logs, and rejects overlay phishing text.
 
 ---
 
@@ -77,12 +77,12 @@ See [`docs/FREEFALL_AUDIT.md`](docs/FREEFALL_AUDIT.md) for the full technical br
 |---|---|---|---|
 | **`guide`** *(default)* | **Hard-blocked in code** | Solid glowing boxes, curved arrows, dimmed spotlights, callouts | Learning complex UIs, visual tutorials, zero-risk guidance |
 | **`dry_run`** | **None (visual preview only)** | Dashed amber preview boxes & action labels | Testing new workflows safely before executing |
-| **`background`** | Windows UIA `Invoke`/`Value` patterns only | Status pill + annotations | Clicking/filling controls without hijacking your cursor |
+| **`background`** | **Strictly** Windows UIA `Invoke`/`Value` patterns (never hijacks cursor) | Status pill + annotations | Clicking/filling controls without touching your physical mouse |
 | **`drive`** | Full Win32 `SendInput` + UIA + `DiffVerifier` | Full annotations + click ripples + interactive Confirm modal | Full hands-free local automation |
 
 ### Hotkey Cheat Sheet
-- **`Ctrl + Space`** *(configurable)* — Hold for Push-to-Talk local voice command (110+ English & German/Swiss-German instant commands + speculative Ollama warm-up).
-- **`Ctrl + Shift + Space`** — Open the quick **Text Command Palette** from any Windows app.
+- **`Ctrl + Space`** *(configurable — reloads live on Save)* — Hold for Push-to-Talk local voice command (130+ English & German/Swiss-German instant commands + speculative Ollama warm-up).
+- **`Ctrl + Shift + Space`** *(or double-click Tray icon)* — Open the always-on-top **Text Command Palette** from any Windows app.
 - **`Esc` × 2 (within 1.0 s)** — Global instant **Kill Switch**: aborts in-flight LLM streaming, stops typing/waits, clears queued actions, and flashes `STOPPED`.
 
 ---
