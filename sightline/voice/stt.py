@@ -1,4 +1,4 @@
-"""100% local CPU-only speech-to-text: Parakeet TDT 0.6B v3 ONNX with faster-whisper int8 fallback and VAD."""
+"""100% local CPU-only speech-to-text: OpenAI Whisper via faster-whisper with legacy Parakeet support and VAD."""
 
 from __future__ import annotations
 
@@ -23,6 +23,18 @@ _ARTIFACT_RE = re.compile(
     r"\[(?:blank_audio|silence|inaudible|music|applause|laughter)\]|\((?:coughing|music|sighs?)\)",
     re.IGNORECASE,
 )
+
+
+def whisper_pack(config: VoiceConfig) -> Path | None:
+    """Locate the installer-provisioned CTranslate2 model without network access."""
+    path = config.models_dir / f"whisper-{config.whisper_model_size}"
+    files = ("model.bin", "config.json", "tokenizer.json", "vocabulary.txt")
+    try:
+        if all((path / name).is_file() and (path / name).stat().st_size for name in files):
+            return path
+    except OSError:
+        logger.debug("Could not inspect Whisper pack", exc_info=True)
+    return None
 
 
 def parakeet_ready(path: Path) -> bool:
@@ -145,7 +157,7 @@ class TranscriptionResult:
 
 
 class LocalSTTEngine:
-    """CPU-only STT engine: Parakeet TDT 0.6B v3 ONNX primary, faster-whisper int8 CPU fallback.
+    """CPU-only STT engine: Whisper int8 by default, with legacy Parakeet support.
 
     Strictly uses CPU execution providers so zero VRAM is ever taken from `qwen3.5:9b`.
     """
@@ -204,7 +216,7 @@ class LocalSTTEngine:
 
             download_root = str(self.config.models_dir / "whisper")
             self._model = WhisperModel(
-                self.config.whisper_model_size,
+                str(whisper_pack(self.config) or self.config.whisper_model_size),
                 device="cpu",
                 compute_type="int8",
                 cpu_threads=self.config.cpu_threads,
@@ -221,12 +233,27 @@ class LocalSTTEngine:
             logger.warning("faster-whisper CPU fallback unavailable: %s", exc)
             return False
 
-    def load(self) -> str:
+    def load(self, *, allow_download: bool = False) -> str:
         """Load the configured CPU STT backend lazily and thread-safely."""
         with self._lock:
             if self._model is not None:
                 return self._backend_name
             pref = self.config.backend.lower()
+            if not allow_download:
+                ready = parakeet_ready(self.config.models_dir / "parakeet-tdt-0.6b-v3")
+                if pref == "faster_whisper" and not whisper_pack(self.config):
+                    return self._backend_name
+                if pref == "parakeet_onnx" and not ready:
+                    return self._backend_name
+                if pref == "auto":
+                    if whisper_pack(self.config):
+                        pref = "faster_whisper"
+                    elif ready:
+                        pref = "parakeet_onnx"
+                    else:
+                        return self._backend_name
+            if pref == "auto" and whisper_pack(self.config) and self._load_faster_whisper():
+                return self._backend_name
             if pref in ("auto", "parakeet_onnx") and self._load_parakeet_onnx():
                 return self._backend_name
             if pref in ("auto", "faster_whisper") and self._load_faster_whisper():
@@ -266,7 +293,7 @@ class LocalSTTEngine:
                 speech_detected=False,
             )
 
-        backend = self.load()
+        backend = self.load(allow_download=True)
         if backend == "unavailable" or self._model is None:
             raise RuntimeError(
                 "No local CPU STT backend available. Install `onnx-asr` + `onnxruntime` or `faster-whisper`."
@@ -414,3 +441,54 @@ class PushToTalkRecorder:
             return np.zeros(0, dtype=np.float32)
         samples: np.ndarray = np.concatenate(chunks).astype(np.float32)
         return samples
+
+
+class SpeechInterrupt:
+    """One optional follow-up utterance during a voice task. No audio is written to disk."""
+
+    def __init__(self, config: VoiceConfig) -> None:
+        self.config = config
+        self.closed = threading.Event()
+        self.started = False
+
+    def listen(self, onset: Callable[[], bool], finish: Callable[[np.ndarray], None]) -> None:
+        from collections import deque
+
+        rate = self.config.sample_rate
+        block = rate * 30 // 1000
+        history: deque[np.ndarray] = deque(maxlen=10)
+        chunks: list[np.ndarray] = []
+        voiced = quiet = 0
+        complete = False
+        try:
+            import sounddevice as sd
+
+            with sd.InputStream(samplerate=rate, channels=1, dtype="float32", blocksize=block) as stream:
+                while not self.closed.is_set():
+                    data, overflow = stream.read(block)
+                    if self.closed.is_set() or overflow:
+                        return
+                    frame = data[:, 0].copy()
+                    loud = rms_dbfs(frame) >= self.config.vad_threshold_dbfs
+                    if not self.started:
+                        history.append(frame)
+                        voiced = voiced + 1 if loud else 0
+                        if voiced < 3:
+                            continue
+                        if not onset():
+                            return
+                        self.started = True
+                        chunks.extend(history)
+                    else:
+                        chunks.append(frame)
+                        quiet = 0 if loud else quiet + 30
+                        if quiet >= max(30, self.config.vad_silence_ms):
+                            complete = True
+                            break
+                        if len(chunks) * block >= rate * self.config.max_record_seconds:
+                            return  # Never dispatch a truncated command.
+        except Exception:
+            logger.warning("Voice interruption unavailable", exc_info=True)
+        finally:
+            if not self.closed.is_set():
+                finish(np.concatenate(chunks) if complete else np.empty(0))

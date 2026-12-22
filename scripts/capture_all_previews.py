@@ -8,7 +8,7 @@ from xml.etree import ElementTree
 
 from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPen
-from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton
+from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QLineEdit, QPushButton
 
 from sightline import __version__
 from sightline.brain.capture import CoordinateMapper
@@ -45,7 +45,7 @@ def canvas(w, h):
 
 
 def save(n, im):
-    path = out / f"{n:02}_{names[n - 1]}_studio.png"
+    path = out / f"{n:02}_{names[n - 1]}_glass.png"
     assert im.save(str(path))
     loaded = QImage(str(path))
     assert loaded.size() == im.size()
@@ -304,7 +304,7 @@ demo = DoctorReport(
         DiagnosticCheck("Hardware profile", "ok", "Preview fixture   /   RTX 3060 Ti · 8 GB"),
         DiagnosticCheck("Local Model", "ok", "qwen3.5:9b   ·   Q4_K_M   ·   8 GB profile (estimate)"),
         DiagnosticCheck("Ollama", "ok", "Local endpoint   /   127.0.0.1"),
-        DiagnosticCheck("Voice", "ok", "Parakeet V3   ·   CPU"),
+        DiagnosticCheck("Voice", "ok", "OpenAI Whisper small   ·   CPU"),
         DiagnosticCheck("Display", "ok", "2560 × 1440   /   Per-monitor v2"),
         DiagnosticCheck("Microphone", "warn", "Select an input device before dictation."),
     ],
@@ -318,7 +318,7 @@ def check_controls(d, key):
     app.processEvents()
     d.layout().activate()
     rects = []
-    for obj in d.findChildren(QPushButton) + d.findChildren(QLineEdit) + d.findChildren(QLabel):
+    for obj in d.findChildren(QCheckBox) + d.findChildren(QPushButton) + d.findChildren(QLineEdit) + d.findChildren(QLabel):
         if obj.isVisible():
             rect = QRect(obj.mapTo(d, obj.rect().topLeft()), obj.size())
             assert d.rect().contains(rect)

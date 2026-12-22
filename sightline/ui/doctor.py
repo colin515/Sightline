@@ -15,7 +15,7 @@ from typing import Any
 from sightline import __version__
 from sightline.brain.ollama_client import OllamaClient
 from sightline.config import SightlineConfig
-from sightline.voice.stt import parakeet_ready
+from sightline.voice.stt import parakeet_ready, whisper_pack
 from sightline.win32.dpi import ensure_dpi_aware, list_monitors
 
 
@@ -238,7 +238,13 @@ async def run_doctor(config: SightlineConfig | None = None, offline: bool = Fals
     parakeet_dir = cfg.voice.models_dir / "parakeet-tdt-0.6b-v3"
     parakeet_files = list(parakeet_dir.glob("*.onnx")) if parakeet_dir.exists() else []
 
-    if has_onnx_asr and has_ort and parakeet_ready(parakeet_dir):
+    if cfg.voice.backend == "faster_whisper" or (cfg.voice.backend == "auto" and whisper_pack(cfg.voice)):
+        stt_status = "ok" if has_whisper and whisper_pack(cfg.voice) else "warn"
+        stt_detail = (
+            f"OpenAI Whisper {cfg.voice.whisper_model_size} ready on CPU (int8)"
+            if stt_status == "ok" else "Whisper runtime or local model pack missing. Run setup."
+        )
+    elif has_onnx_asr and has_ort and parakeet_ready(parakeet_dir):
         stt_status = "ok"
         stt_detail = f"Parakeet TDT 0.6B v3 ONNX ready on CPU ({len(parakeet_files)} .onnx files)"
     elif has_onnx_asr and has_ort:

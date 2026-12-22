@@ -56,12 +56,13 @@ class VoiceConfig(BaseModel):
     """CPU-only local speech-to-text configuration."""
 
     enabled: bool = True
-    backend: str = "auto"  # auto | parakeet_onnx | faster_whisper
+    backend: str = "faster_whisper"  # auto | parakeet_onnx | faster_whisper
     parakeet_model_name: str = "nemo-parakeet-tdt-0.6b-v3"
     whisper_model_size: str = "small"
     cpu_threads: int = Field(default_factory=lambda: min(4, max(1, os.cpu_count() or 4)))
     sample_rate: int = 16000
     ptt_hotkey: str = "ctrl+space"
+    interrupt_by_voice: bool = False
     vad_silence_ms: int = 550
     vad_threshold_dbfs: float = -42.0
     max_record_seconds: float = 30.0

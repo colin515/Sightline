@@ -5,30 +5,30 @@
     "intersections": 0,
     "clipped_cards": 0
   },
-  "01_guide_mode_crowded_studio.png": [
+  "01_guide_mode_crowded_glass.png": [
     1440,
     900,
-    169
+    308
   ],
   "2": {
     "cards": 1,
     "intersections": 0,
     "clipped_cards": 0
   },
-  "02_dry_run_preview_studio.png": [
+  "02_dry_run_preview_glass.png": [
     1440,
     900,
-    131
+    202
   ],
   "3": {
     "cards": 1,
     "intersections": 0,
     "clipped_cards": 0
   },
-  "03_drive_mode_active_studio.png": [
+  "03_drive_mode_active_glass.png": [
     1440,
     900,
-    129
+    196
   ],
   "modal_buttons": 2,
   "4": {
@@ -36,40 +36,40 @@
     "intersections": 0,
     "clipped_cards": 0
   },
-  "04_safety_confirm_modal_studio.png": [
+  "04_safety_confirm_modal_glass.png": [
     1440,
     900,
-    155
+    331
   ],
   "9": {
     "cards": 12,
     "intersections": 0,
     "clipped_cards": 0
   },
-  "09_collision_stress_test_studio.png": [
+  "09_collision_stress_test_glass.png": [
     1440,
     900,
-    155
+    328
   ],
   "dialog5": {
     "checked_controls": 28,
     "intersections": 0,
     "clipped_labels": 0
   },
-  "05_settings_model_vram_studio.png": [
+  "05_settings_model_vram_glass.png": [
     880,
     550,
-    123
+    629
   ],
   "dialog6": {
-    "checked_controls": 21,
+    "checked_controls": 24,
     "intersections": 0,
     "clipped_labels": 0
   },
-  "06_settings_voice_hotkeys_studio.png": [
+  "06_settings_voice_hotkeys_glass.png": [
     880,
     550,
-    111
+    359
   ],
   "General": {
     "checked_controls": 14,
@@ -91,10 +91,10 @@
     "intersections": 0,
     "clipped_labels": 0
   },
-  "07_onboarding_doctor_studio.png": [
+  "07_onboarding_doctor_glass.png": [
     940,
     548,
-    97
+    338
   ],
   "dpi1": {
     "cards": 1,
@@ -116,12 +116,12 @@
     "intersections": 0,
     "clipped_cards": 0
   },
-  "08_dpi_scaling_matrix_studio.png": [
+  "08_dpi_scaling_matrix_glass.png": [
     2480,
     520,
-    129
+    264
   ],
-  "10_test_results_dashboard_studio.png": [
+  "10_test_results_dashboard_glass.png": [
     1100,
     590,
     78

@@ -5,35 +5,36 @@ configfile: pyproject.toml
 testpaths: tests
 plugins: anyio-4.16.0, cov-7.1.0, asyncio-1.5.0
 asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
-collected 378 items
+collected 391 items
 
 tests/e2e/test_agent_scenarios.py ........                               [  2%]
 tests/test_agent_loop_edge_cases.py ............                         [  5%]
 tests/test_capture_and_dpi.py .........                                  [  7%]
 tests/test_capture_and_uia.py ....                                       [  8%]
 tests/test_capture_ipc_doctor_icon.py ............                       [ 11%]
-tests/test_cli_and_doctor.py ........                                    [ 14%]
+tests/test_cli_and_doctor.py ........                                    [ 13%]
 tests/test_cli_doctor_and_tray.py ......                                 [ 15%]
 tests/test_complex_planning_and_anti_typeahead.py .........              [ 17%]
-tests/test_config_settings_and_parser_stress.py ....                     [ 19%]
-tests/test_diff_verifier_edge_cases.py ......                            [ 20%]
-tests/test_fuzz_and_adversarial.py .................................     [ 29%]
-tests/test_german_instant_and_vram.py ...............                    [ 33%]
-tests/test_instance_lock_and_de_safety.py ......................         [ 39%]
-tests/test_instant_router.py .........................                   [ 45%]
-tests/test_instant_voice_and_tray.py ..........................          [ 52%]
-tests/test_layout_parser_stt_dpi.py .....................                [ 58%]
-tests/test_ollama_client.py .....                                        [ 59%]
-tests/test_overlay_gui_xvfb.py .....                                     [ 60%]
-tests/test_overlay_ipc_stress.py ..                                      [ 61%]
-tests/test_parser_and_uia.py .......                                     [ 63%]
-tests/test_release.py ..............................                     [ 71%]
-tests/test_runtime_and_recovery.py ....                                  [ 72%]
-tests/test_runtime_ptt_and_parser_coverage.py .......................... [ 79%]
-...                                                                      [ 79%]
-tests/test_safety_and_killswitch.py .................................... [ 89%]
-                                                                         [ 89%]
-tests/test_telemetry_and_staleness.py ....                               [ 90%]
+tests/test_config_settings_and_parser_stress.py ....                     [ 18%]
+tests/test_diff_verifier_edge_cases.py ......                            [ 19%]
+tests/test_fuzz_and_adversarial.py .................................     [ 28%]
+tests/test_german_instant_and_vram.py ...............                    [ 32%]
+tests/test_instance_lock_and_de_safety.py ......................         [ 37%]
+tests/test_instant_router.py .........................                   [ 44%]
+tests/test_instant_voice_and_tray.py ..........................          [ 50%]
+tests/test_layout_parser_stt_dpi.py .....................                [ 56%]
+tests/test_ollama_client.py .....                                        [ 57%]
+tests/test_overlay_gui_xvfb.py .....                                     [ 58%]
+tests/test_overlay_ipc_stress.py ..                                      [ 59%]
+tests/test_parser_and_uia.py .......                                     [ 61%]
+tests/test_release.py ..............................                     [ 68%]
+tests/test_runtime_and_recovery.py ....                                  [ 69%]
+tests/test_runtime_ptt_and_parser_coverage.py .......................... [ 76%]
+...                                                                      [ 77%]
+tests/test_safety_and_killswitch.py .................................... [ 86%]
+                                                                         [ 86%]
+tests/test_telemetry_and_staleness.py ....                               [ 87%]
+tests/test_voice_interrupt_and_completion.py .............               [ 90%]
 tests/test_voice_stt.py ......                                           [ 92%]
 tests/test_win32_input_and_runtime.py ................                   [ 96%]
 tests/test_windows_native.py ...........s..                              [100%]
@@ -47,37 +48,38 @@ Name                               Stmts   Miss  Cover
 sightline/__init__.py                  4      0   100%
 sightline/__main__.py                  4      4     0%
 sightline/brain/__init__.py            0      0   100%
-sightline/brain/agent_loop.py        592     95    84%
+sightline/brain/agent_loop.py        670     94    86%
 sightline/brain/capture.py           164      5    97%
 sightline/brain/diff_verifier.py      88      0   100%
 sightline/brain/instant.py           120      0   100%
 sightline/brain/ollama_client.py     234     44    81%
 sightline/brain/parser.py            404      4    99%
+sightline/brain/progress.py           57      4    93%
 sightline/brain/safety.py            155      0   100%
 sightline/brain/uia_tree.py          252    136    46%
-sightline/cli.py                     138     69    50%
-sightline/config.py                  111     10    91%
+sightline/cli.py                     166     89    46%
+sightline/config.py                  112     10    91%
 sightline/interfaces.py               14      0   100%
 sightline/models.py                  172      1    99%
 sightline/overlay/__init__.py          0      0   100%
 sightline/overlay/layout.py           64     12    81%
-sightline/overlay/overlay_app.py     605     90    85%
+sightline/overlay/overlay_app.py     593     90    85%
 sightline/overlay/protocol.py        247     33    87%
 sightline/overlay/qt_bridge.py        63      4    94%
-sightline/runtime.py                 191     28    85%
-sightline/simulator.py               200     11    94%
+sightline/runtime.py                 243     42    83%
+sightline/simulator.py               200      6    97%
 sightline/ui/__init__.py               0      0   100%
-sightline/ui/doctor.py               164     23    86%
-sightline/ui/theme.py                 11      0   100%
-sightline/ui/tray.py                 491     58    88%
+sightline/ui/doctor.py               167     28    83%
+sightline/ui/theme.py                 31      0   100%
+sightline/ui/tray.py                 500     58    88%
 sightline/voice/__init__.py            0      0   100%
-sightline/voice/stt.py               264     49    81%
+sightline/voice/stt.py               329     54    84%
 sightline/win32/__init__.py            0      0   100%
 sightline/win32/dpi.py               120     92    23%
 sightline/win32/hotkeys.py           147     36    76%
 sightline/win32/input_driver.py      447    245    45%
 sightline/win32/instance_lock.py      69     26    62%
 ------------------------------------------------------
-TOTAL                               5535   1075    81%
+TOTAL                               5836   1117    81%
 Coverage XML written to file docs/verification/coverage.xml
-======================= 377 passed, 1 skipped in 15.23s ========================
+======================= 390 passed, 1 skipped in 19.86s ========================

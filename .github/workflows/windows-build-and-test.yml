@@ -195,7 +195,7 @@ jobs:
         with:
           name: SightlineSetup-Windows-x64
           path: package
-      - name: Install with runtime and check Ollama, Parakeet and Doctor
+      - name: Install with runtime and check Ollama, Whisper and Doctor
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -224,8 +224,8 @@ jobs:
           $qwen = $models | Where-Object name -eq 'qwen3.5:9b'
           if ($qwen.details.quantization_level -ne 'Q4_K_M') { throw 'Unexpected model or quantization' }
           $qwen | ConvertTo-Json
-          foreach ($file in 'encoder-model.int8.onnx','decoder_joint-model.int8.onnx','config.json','vocab.txt') {
-            if (-not (Test-Path "$dir\models\stt\parakeet-tdt-0.6b-v3\$file")) { throw "Missing $file" }
+          foreach ($file in 'model.bin','tokenizer.json','config.json','vocabulary.txt') {
+            if (-not (Test-Path "$dir\models\stt\whisper-small\$file")) { throw "Missing $file" }
           }
           Write-Host 'Online installer acceptance passed'
 

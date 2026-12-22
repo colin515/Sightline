@@ -15,6 +15,7 @@ from sightline.brain.capture import CoordinateMapper
 from sightline.brain.diff_verifier import DiffVerifier
 from sightline.brain.instant import InstantRouter
 from sightline.brain.parser import StreamingLineParser
+from sightline.brain.progress import FOLLOW_UP, GoalProgress, editor_visible, studio_active
 from sightline.brain.safety import KillSwitch, SafetyGate
 from sightline.brain.uia_tree import LAYER_PRIORITY, format_uia_table
 from sightline.config import SightlineConfig
@@ -71,7 +72,7 @@ def is_complex_multi_step_goal(goal: str) -> bool:
     clean = goal.strip()
     if len(clean) >= 140:
         return True
-    return bool(_MULTI_STEP_RE.search(clean))
+    return bool(_MULTI_STEP_RE.search(clean) or FOLLOW_UP.search(clean))
 
 
 def build_system_prompt(mode: OperationMode, coord_space: CoordinateSpace) -> str:
@@ -246,6 +247,23 @@ def prune_old_telemetry_logs(logs_dir: Path, max_age_days: int = 14) -> int:
         except OSError:
             continue
     return removed
+
+
+def _has_drawing(history: list[str]) -> bool:
+    return any(line.startswith(("draw_box", "draw_arrow", "highlight", "callout")) for line in history)
+
+
+def _guide_command(cmd: ActionCommand) -> ActionCommand:
+    """A click prediction can identify a target, but must never send input in Guide."""
+    if cmd.verb not in {"click", "double_click"}:
+        return cmd
+    label = "Double-click here" if cmd.verb == "double_click" else "Click here"
+    if cmd.args.get("button") == "right":
+        label = "Right-click here"
+    if "element_id" in cmd.args:
+        return ActionCommand("highlight", {"element_id": cmd.args["element_id"], "label": label},
+                             f'highlight #{cmd.args["element_id"]} "{label}"')
+    return ActionCommand("callout", {**cmd.args, "text": label}, f'callout {cmd.args["x"]} {cmd.args["y"]} "{label}"')
 
 
 class AgentLoop:
@@ -486,6 +504,9 @@ class AgentLoop:
         if cmd.verb in ("ask", "done"):
             return (cmd.verb, None, None)
 
+        if self.kill_switch.is_triggered:
+            return ("stopped", None, None)
+
         # Mutating OS input actions
         if cmd.verb == "click":
             if target_pt is None:
@@ -654,6 +675,12 @@ class AgentLoop:
         uia_snap = self.uia.snapshot()
         initial_uia_ms = (time.perf_counter() - t_uia0) * 1000.0
         instant_cmds = self.instant.match(goal, foreground_process=uia_snap.foreground_process)
+        progress = GoalProgress(goal)
+        if active_mode == OperationMode.GUIDE:
+            await self.overlay.clear_overlays()
+        if instant_cmds and not instant_cmds[0].args.get("stop_signal"):
+            if (active_mode == OperationMode.GUIDE and any(c.is_mutating for c in instant_cmds)) or progress.launch_chain or progress.studio:
+                instant_cmds = None
         if instant_cmds is not None:
             # Handle immediate stop signal
             if instant_cmds[0].args.get("stop_signal"):
@@ -723,6 +750,11 @@ class AgentLoop:
         # 2. Multi-turn streaming VLM loop powered by Ollama qwen3.5:9b
         coord_space = self.config.ollama.coordinate_space
         system_prompt = build_system_prompt(active_mode, coord_space)
+        drive = active_mode == OperationMode.DRIVE
+        if drive and progress.instruction():
+            system_prompt += "\n" + progress.instruction()
+        if active_mode == OperationMode.GUIDE:
+            system_prompt += "\nPoint at the next visible control. If unavailable, ask what to show. Never claim to have executed input."
         action_history: list[str] = []
         feedback_notes: list[str] = []
         turn_records: list[TurnRecord] = []
@@ -799,6 +831,8 @@ class AgentLoop:
             actions_this_turn = 0
             mutated_this_turn = False
             had_failed_verification = False
+            refresh_screen = False
+            noops_before = consecutive_noops
 
             t_llm = time.perf_counter()
             first_token_seen = False
@@ -822,6 +856,11 @@ class AgentLoop:
                         if self.kill_switch.is_triggered:
                             break
 
+                        if active_mode == OperationMode.GUIDE:
+                            cmd = _guide_command(cmd)
+                        if drive and progress.repeated(cmd, uia_before):
+                            turn_ask_text = "The same action keeps repeating. What should I try instead?"
+                            break
                         await self.overlay.set_status(
                             OverlayState.GUIDE
                             if active_mode == OperationMode.GUIDE
@@ -900,7 +939,7 @@ class AgentLoop:
                             OperationMode.BACKGROUND,
                         ):
                             mutated_this_turn = True
-                            await asyncio.sleep(0.06)
+                            await asyncio.sleep(0.4 if cmd.verb == "focus" else 0.06)
                             uia_after = self.uia.snapshot()
                             frame_after = self.capturer.capture(
                                 monitor_index=active_monitor_index,
@@ -915,6 +954,8 @@ class AgentLoop:
                                 target_point_physical=target_pt,
                                 target_element_before=target_el,
                             )
+                            if drive and (v_res.verified or cmd.verb == "focus" or progress.studio):
+                                progress.record(cmd, uia_before, turn_idx)
                             # Advance baseline for subsequent commands in same turn
                             uia_before = uia_after
                             frame_before = frame_after
@@ -933,8 +974,13 @@ class AgentLoop:
                                     feedback_notes.append(v_res.suggested_recovery)
                                     turn_rec.verification_notes.append(v_res.suggested_recovery)
 
+                            if drive and (progress.launch_chain or progress.studio):
+                                refresh_screen = True
+                                break
+
                     if (
-                        turn_done_summary is not None
+                        refresh_screen
+                        or turn_done_summary is not None
                         or turn_ask_text is not None
                         or turn_denied_reason is not None
                         or had_failed_verification
@@ -944,6 +990,7 @@ class AgentLoop:
                 # Flush trailing command if stream completed cleanly (not truncated)
                 if (
                     not self.kill_switch.is_triggered
+                    and not refresh_screen
                     and turn_done_summary is None
                     and turn_ask_text is None
                     and turn_denied_reason is None
@@ -952,6 +999,11 @@ class AgentLoop:
                     truncated = bool(getattr(getattr(self.llm, "last_stats", None), "truncated", False))
                     for cmd in parser.flush(truncated=truncated):
                         if actions_this_turn >= self.config.safety.max_actions_per_turn:
+                            break
+                        if active_mode == OperationMode.GUIDE:
+                            cmd = _guide_command(cmd)
+                        if drive and progress.repeated(cmd, uia_before):
+                            turn_ask_text = "The same action keeps repeating. What should I try instead?"
                             break
                         status, target_pt, target_el = await self._execute_command(
                             cmd,
@@ -993,7 +1045,7 @@ class AgentLoop:
                                 OperationMode.BACKGROUND,
                             ):
                                 mutated_this_turn = True
-                                await asyncio.sleep(0.06)
+                                await asyncio.sleep(0.4 if cmd.verb == "focus" else 0.06)
                                 uia_after = self.uia.snapshot()
                                 frame_after = self.capturer.capture(
                                     monitor_index=active_monitor_index,
@@ -1008,6 +1060,8 @@ class AgentLoop:
                                     target_point_physical=target_pt,
                                     target_element_before=target_el,
                                 )
+                                if drive and (v_res.verified or cmd.verb == "focus" or progress.studio):
+                                    progress.record(cmd, uia_before, turn_idx)
                                 if not v_res.verified:
                                     had_failed_verification = True
                                     consecutive_noops += 1
@@ -1058,7 +1112,7 @@ class AgentLoop:
                 return res
 
             if turn_denied_reason:
-                await self.overlay.set_status(OverlayState.IDLE, active_mode.value, "")
+                await self.overlay.set_status(OverlayState.ERROR, active_mode.value, turn_denied_reason[:60])
                 res = TaskResult(
                     status="denied",
                     summary=turn_denied_reason,
@@ -1085,6 +1139,57 @@ class AgentLoop:
                 self._write_telemetry(goal, res)
                 return res
 
+            if drive and progress.studio and mutated_this_turn:
+                # The Studio launcher and template loader can outlast a normal diff check.
+                # Poll read-only UIA, never replay a click or use an old screen to act.
+                if progress.studio_action or any(
+                    line.startswith(("focus ", "hotkey enter")) or "submit=true" in line
+                    for line in turn_rec.actions_executed
+                ):
+                    ready = editor_visible if progress.studio_action else studio_active
+                    for _ in range(8):
+                        if self.kill_switch.is_triggered or ready(self.uia.snapshot()):
+                            break
+                        await asyncio.sleep(0.25)
+
+            if had_failed_verification and consecutive_noops == noops_before:
+                consecutive_noops += 1
+            # An explicit inability report is terminal, unlike a claim of success.
+            if drive and turn_done_summary is not None and (progress.studio or not re.match(
+                r"(?:could not|cannot|unable to|failed to)\b", turn_done_summary, re.I
+            )):
+                pending = progress.pending(uia_before, mutated_this_turn)
+                if pending:
+                    feedback_notes.append(pending)
+                    turn_rec.verification_notes.append(pending)
+                    consecutive_noops += 1
+                    next_turn_thinking = True
+                    turn_done_summary = None
+            if active_mode == OperationMode.GUIDE and turn_done_summary is not None:
+                if not _has_drawing(action_history):
+                    # Recover from a text-only answer when exactly one named control is visible.
+                    matches = [
+                        el for el in prompt_uia.elements
+                        if el.enabled and not el.is_password and el.rect.area and len(el.name.strip()) >= 3
+                        and re.search(r"(?<!\w)" + re.escape(el.name.strip()) + r"(?!\w)", goal, re.I)
+                    ]
+                    if len(matches) == 1:
+                        target = matches[0]
+                        fallback = ActionCommand("highlight", {"element_id": target.element_id, "label": "Here"},
+                                                 f'highlight #{target.element_id} "Here"', source="recovery")
+                        outcome, _, _ = await self._execute_command(fallback, active_mode, prompt_uia, frame_before)
+                        if outcome == "ok":
+                            action_history.append(fallback.raw_line)
+                            turn_rec.actions_executed.append(fallback.raw_line)
+                            turn_done_summary = "Target highlighted"
+                if not _has_drawing(action_history) and re.search(
+                    r"\b(?:show|highlight|draw|point|where|click|open|find|mark|zeige|markiere|öffne)\b", goal, re.I
+                ):
+                    feedback_notes.append("No annotation was drawn. Highlight a visible target or ask for clarification.")
+                    turn_done_summary = None
+                    next_turn_thinking = True
+                    consecutive_noops += 1
+
             # Refuse premature `done` if verification failed or an unsubmitted search field was flagged
             if turn_done_summary is not None and not had_failed_verification:
                 if feedback_notes and "was not submitted yet" in feedback_notes[-1]:
@@ -1093,7 +1198,7 @@ class AgentLoop:
                     )
                     next_turn_thinking = True
                 else:
-                    await self.overlay.set_status(OverlayState.IDLE, active_mode.value, "")
+                    await self.overlay.set_status(OverlayState.IDLE, active_mode.value, turn_done_summary[:60])
                     res = TaskResult(
                         status="done",
                         summary=turn_done_summary,
@@ -1140,16 +1245,17 @@ class AgentLoop:
                 )
                 self._write_telemetry(goal, res)
                 return res
-            elif active_mode == OperationMode.GUIDE and turn_done_summary is None:
+            elif active_mode == OperationMode.GUIDE and _has_drawing(action_history):
                 feedback_notes.append(
                     'Annotations are now visible on screen. Emit `done "..."` now if finished (do not repeat previous annotations).'
                 )
 
             if consecutive_noops >= self.config.safety.max_consecutive_noops:
-                await self.overlay.set_status(OverlayState.ERROR, active_mode.value, "Stuck — stopping")
+                reason = "Studio editor not verified. Check sign-in or template selection." if progress.studio and drive else "Stopped after repeated ineffective actions."
+                await self.overlay.set_status(OverlayState.ERROR, active_mode.value, reason)
                 res = TaskResult(
                     status="stuck",
-                    summary="Stopped after repeated ineffective actions.",
+                    summary=reason,
                     mode=active_mode,
                     turns=turn_idx + 1,
                     actions_run=action_history,
@@ -1162,7 +1268,7 @@ class AgentLoop:
             # Escalate thinking on failures; drop back to fast mode once verified progress resumes
             enable_thinking = next_turn_thinking or (not mutated_this_turn and had_failed_verification)
 
-        await self.overlay.set_status(OverlayState.IDLE, active_mode.value, "")
+        await self.overlay.set_status(OverlayState.ERROR, active_mode.value, "Could not verify completion")
         res = TaskResult(
             status="stuck",
             summary=f"Reached max turns ({self.config.safety.max_turns}) without completing goal.",

@@ -1,6 +1,6 @@
 # Sightline
 
-> **100% Local, \$0, Windows-Native Desktop AI Assistant powered by Ollama (`qwen3.5:9b`) and CPU-only Parakeet TDT 0.6B v3 ONNX.**
+> **100% Local, \$0, Windows-Native Desktop AI Assistant powered by Ollama (`qwen3.5:9b`) and CPU-only OpenAI Whisper small.**
 
 Sightline sees your screen, reads the Windows UI Automation accessibility tree, draws crisp click-through anti-aliased overlays directly over any Windows app without stealing focus, accepts local push-to-talk voice commands, and controls apps safely through a hardcoded Python `SafetyGate` + global **Double-`Esc`** kill switch.
 
@@ -20,7 +20,7 @@ Sightline sees your screen, reads the Windows UI Automation accessibility tree, 
      - `OLLAMA_NUM_PARALLEL=1`
      - `OLLAMA_MAX_LOADED_MODELS=1`
    - Pulls **`qwen3.5:9b`** (resumable retry on network drops).
-   - Downloads & SHA-256 verifies **Parakeet TDT 0.6B v3 ONNX (int8 CPU)** speech files into `%LocalAppData%\Sightline\models\stt\`.
+   - Downloads & SHA-256 verifies **OpenAI Whisper small (int8 CPU)** speech files into `%LocalAppData%\Sightline\models\stt\`.
    - Runs `SightlineCLI.exe doctor --json` and opens **Set up Sightline**, where you can check local services, set up models, try Guide mode, or copy the diagnostics report.
 
 > Every push to `main` compiles `SightlineSetup.exe` on `windows-latest` and runs an automated **end-to-end silent install → installed CLI verification → silent uninstall** smoke test. Pushing a `v*` tag automatically publishes a GitHub Release with `SightlineSetup.exe` and `SHA256SUMS.txt`.
@@ -31,7 +31,7 @@ Sightline sees your screen, reads the Windows UI Automation accessibility tree, 
 
 ```mermaid
 flowchart LR
-    Voice["Push-to-Talk (Ctrl+Space)<br/>Parakeet V3 ONNX (CPU) / faster-whisper"] --> Instant["InstantRouter<br/>130+ EN & DE/CH Zero-LLM, Zero-Capture (<1 ms)"]
+    Voice["Push-to-Talk (Ctrl+Space)<br/>Whisper small (CPU int8)"] --> Instant["InstantRouter<br/>130+ EN & DE/CH Zero-LLM, Zero-Capture (<1 ms)"]
     Voice -. "Speculative Warm-Up" .-> Ollama["Local Ollama<br/>qwen3.5:9b (Q4_K_M + q4_0 KV)"]
     Instant -- "Matched" --> Safety["Hardcoded SafetyGate<br/>Modes + LOLBin/Shell/Homoglyph Defense + Double-Esc"]
     Instant -- "Complex Goal" --> Loop["AgentLoop Orchestrator<br/>Turn-0 UIA Reuse + 1-Turn Guide + think=True"]
@@ -55,7 +55,7 @@ flowchart LR
 | **`qwen3.5:9b` (Q4_K_M + vision projector)** | ~6.6 GB VRAM | Loaded locally via native Ollama `/api/chat` (`keep_alive="15m"`), auto-restarts on loopback crash, verified 100% GPU-resident via `/api/ps` |
 | **KV Cache (`num_ctx=8192`)** | ~0.5–0.8 GB VRAM | `OLLAMA_KV_CACHE_TYPE=q4_0`, `OLLAMA_NUM_PARALLEL=1`, `OLLAMA_MAX_LOADED_MODELS=1` (checked via env + Windows `HKCU\Environment`) |
 | **Adaptive Thinking Latency** | Fast turns vs Recovery | `think: false` (`temperature=0.1`) for snappy single-step actions + 1-turn Guide Mode auto-completion; automatically enables `think: true` for multi-step chains and `DiffVerifier` recovery |
-| **Speech-to-Text (Parakeet TDT 0.6B v3)** | **0 MB VRAM** (~0.7 GB RAM) | Strictly `CPUExecutionProvider` on your CPU (background preloaded when installed locally) with automatic load & runtime fallback to `faster-whisper` int8 CPU |
+| **Speech-to-Text (OpenAI Whisper small)** | **0 MB VRAM** | Multilingual speech recognition via faster-whisper on CPU. Setup verifies the model files and Sightline preloads them locally. |
 | **Display & DPI** | Any resolution / 100%–200% DPI | `PER_MONITOR_AWARE_V2` manifest, 2560×1440 → 1280×720 in **~7.5 ms** on Windows, automatic `mss` hot-plug recovery, bidirectional `norm1000` ↔ physical multi-monitor coordinates |
 
 ---
@@ -80,6 +80,16 @@ See [`docs/FREEFALL_AUDIT.md`](docs/FREEFALL_AUDIT.md) for the full technical br
 | **`background`** | **Strictly** Windows UIA `Invoke`/`Value` patterns (never hijacks cursor) | Status pill + annotations | Clicking/filling controls without touching your physical mouse |
 | **`drive`** | Full Win32 `SendInput` + UIA + `DiffVerifier` | Full annotations + click ripples + interactive Confirm modal | Full hands-free local automation |
 
+### Changing a command while Sightline works
+
+Hold **Ctrl + Space** again to stop the current task immediately. Speak the replacement and release the keys. Transcription runs locally. The new command starts after recognition, so response time depends on your CPU and model speed.
+
+For hands-free interruption, turn on **Settings → Voice & hotkeys → Interrupt by voice**. Start the first task with push-to-talk. During that task Sightline listens for another utterance, stops on sustained microphone activity and transcribes after about half a second of quiet. This setting is off by default. Background noise can interrupt a task, and other voices can give commands. Use it in a private space. **Double Esc** stops listening and cancels pending work.
+
+Guide points to controls without sending input. Drive checks the screen after launch and asks for help if it keeps repeating the same action. For “Open Roblox Studio and make a new game”, Sightline looks for a new place in the editor. Sign-in, loading delays or inaccessible editor controls can prevent verification. Creating a local place does not require publishing it.
+
+Use the Windows Actions build for this revision to get these changes. Older installers do not include the new controls. Run **Set up models** to install the verified Whisper pack. Existing configurations using `auto` prefer that pack when present. An explicit `parakeet_onnx` choice remains available.
+
 ### Hotkey Cheat Sheet
 - **`Ctrl + Space`** *(configurable — reloads live on Save)* — Hold for Push-to-Talk local voice command (130+ English & German/Swiss-German instant commands + speculative Ollama warm-up).
 - **`Ctrl + Shift + Space`** *(or double-click Tray icon)* — Open the always-on-top **Text Command Palette** from any Windows app.
@@ -93,7 +103,7 @@ See [`docs/FREEFALL_AUDIT.md`](docs/FREEFALL_AUDIT.md) for the full technical br
 # Launch full desktop Tray + Click-Through Overlay + Hotkeys
 sightline
 
-# Run full hardware, VRAM, Ollama, Parakeet STT, mic, and DPI health check
+# Run full hardware, VRAM, Ollama, Whisper STT, mic, and DPI health check
 sightline doctor
 sightline doctor --json --offline
 
@@ -123,40 +133,40 @@ Run `python -m scripts.verify` and then `python -m scripts.capture_all_previews`
 
 ### Guide mode crowded
 
-![Guide mode crowded](docs/previews/01_guide_mode_crowded_studio.png)
+![Guide mode crowded](docs/previews/01_guide_mode_crowded_glass.png)
 
 ### Dry run preview
 
-![Dry run preview](docs/previews/02_dry_run_preview_studio.png)
+![Dry run preview](docs/previews/02_dry_run_preview_glass.png)
 
 ### Drive mode active
 
-![Drive mode active](docs/previews/03_drive_mode_active_studio.png)
+![Drive mode active](docs/previews/03_drive_mode_active_glass.png)
 
 ### Safety confirm modal
 
-![Safety confirm modal](docs/previews/04_safety_confirm_modal_studio.png)
+![Safety confirm modal](docs/previews/04_safety_confirm_modal_glass.png)
 
 ### Settings model VRAM
 
-![Settings model VRAM](docs/previews/05_settings_model_vram_studio.png)
+![Settings model VRAM](docs/previews/05_settings_model_vram_glass.png)
 
 ### Settings voice hotkeys
 
-![Settings voice hotkeys](docs/previews/06_settings_voice_hotkeys_studio.png)
+![Settings voice hotkeys](docs/previews/06_settings_voice_hotkeys_glass.png)
 
 ### Onboarding doctor
 
-![Onboarding doctor](docs/previews/07_onboarding_doctor_studio.png)
+![Onboarding doctor](docs/previews/07_onboarding_doctor_glass.png)
 
 ### DPI scaling matrix
 
-![DPI scaling matrix](docs/previews/08_dpi_scaling_matrix_studio.png)
+![DPI scaling matrix](docs/previews/08_dpi_scaling_matrix_glass.png)
 
 ### Collision stress test
 
-![Collision stress test](docs/previews/09_collision_stress_test_studio.png)
+![Collision stress test](docs/previews/09_collision_stress_test_glass.png)
 
 ### Test results dashboard
 
-![Test results dashboard](docs/previews/10_test_results_dashboard_studio.png)
+![Test results dashboard](docs/previews/10_test_results_dashboard_glass.png)

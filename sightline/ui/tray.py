@@ -14,6 +14,7 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
+    QCheckBox,
     QComboBox,
     QDialog,
     QFormLayout,
@@ -165,7 +166,7 @@ class OnboardingDoctorDialog(QDialog):
         return self._last_report_json
 
     def _launch_runtime_setup(self) -> None:
-        """Launch bundled setup_runtime.ps1 on Windows to pull missing Ollama/Parakeet models."""
+        """Launch bundled setup_runtime.ps1 on Windows to pull missing Ollama/Whisper models."""
         import subprocess
         import sys
         from pathlib import Path
@@ -204,7 +205,7 @@ class OnboardingDoctorDialog(QDialog):
     def refresh_diagnostics(self) -> None:
 
         self.progress_bar.setValue(25)
-        self.status_banner.setText("Checking GPU, 8 GB VRAM env vars, Ollama, Parakeet STT, and DPI…")
+        self.status_banner.setText("Checking GPU, 8 GB VRAM env vars, Ollama, local speech, and DPI…")
         self.diag_output.setPlainText("Running diagnostics…")
         QApplication.processEvents()
         try:
@@ -399,7 +400,16 @@ class SettingsDialog(QDialog):
         help_text = QLabel("Press a key combination in the recorder, then save.")
         help_text.setObjectName("subtitle")
         form.addRow("", help_text)
-        form.addRow("Speech recognition", QLabel("Parakeet V3   /   Local CPU inference"))
+        speech = {"faster_whisper": f"OpenAI Whisper {config.voice.whisper_model_size}",
+                  "parakeet_onnx": "Parakeet V3"}.get(config.voice.backend, "Automatic")
+        form.addRow("Speech recognition", QLabel(f"{speech}   ·   Local CPU"))
+        self.interrupt = QCheckBox("Interrupt by voice")
+        self.interrupt.setChecked(config.voice.interrupt_by_voice)
+        form.addRow("Hands-free", self.interrupt)
+        notice = QLabel("Keeps the microphone on during voice tasks. Nearby speech can replace your command.")
+        notice.setObjectName("hint")
+        notice.setWordWrap(True)
+        form.addRow("", notice)
         stop = QLabel("Esc × 2")
         stop.setObjectName("mono")
         form.addRow("Emergency stop", stop)
@@ -499,6 +509,7 @@ class SettingsDialog(QDialog):
         self.config.safety.default_mode = OperationMode(self.mode_box.currentText())
         self.config.ollama.model = self.model_edit.text().strip() or "qwen3.5:9b"
         self.config.ollama.base_url = endpoint
+        self.config.voice.interrupt_by_voice = self.interrupt.isChecked()
         self.config.voice.ptt_hotkey = self.hotkey_edit.text().strip() or "ctrl+space"
         self.config.save()
         self.accept()

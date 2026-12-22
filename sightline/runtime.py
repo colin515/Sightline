@@ -7,6 +7,8 @@ import logging
 import threading
 from concurrent.futures import Future
 
+import numpy as np
+
 from sightline.brain.agent_loop import AgentLoop
 from sightline.brain.capture import MssScreenCapturer
 from sightline.brain.ollama_client import OllamaClient
@@ -21,7 +23,13 @@ from sightline.interfaces import (
     UIAProvider,
 )
 from sightline.models import OperationMode, OverlayState, TaskResult
-from sightline.voice.stt import LocalSTTEngine, PushToTalkRecorder, parakeet_ready
+from sightline.voice.stt import (
+    LocalSTTEngine,
+    PushToTalkRecorder,
+    SpeechInterrupt,
+    parakeet_ready,
+    whisper_pack,
+)
 from sightline.win32.input_driver import Win32InputDriver
 
 logger = logging.getLogger(__name__)
@@ -76,9 +84,68 @@ class DesktopRuntime:
         self._task_lock = threading.Lock()
         self._generation = 0
         self._recording_generation = 0
+        self._listener: SpeechInterrupt | None = None
+
+    def _close_listener(self) -> None:
+        if self._listener is not None:
+            self._listener.closed.set()
+            self._listener = None
+
+    def _watch_voice(self, generation: int, mode: OperationMode) -> None:
+        """Called under the task lock. Capture only while this voice goal owns the desktop."""
+        listener = SpeechInterrupt(self.config.voice)
+        self._listener = listener
+
+        def onset() -> bool:
+            nonlocal generation
+            with self._task_lock:
+                if (
+                    self._listener is not listener
+                    or generation != self._generation
+                    or not self._active_task
+                    or self._active_task.done()
+                    or mode != self.mode
+                ):
+                    return False
+                self._generation += 1
+                generation = self._generation
+                self.kill_switch.trigger("Voice interruption")
+                self._loop.call_soon_threadsafe(self._active_task.cancel)
+                asyncio.run_coroutine_threadsafe(self._listening(generation), self._loop)
+                return True
+
+        def finish(audio: np.ndarray) -> None:
+            with self._task_lock:
+                if self._listener is not listener or generation != self._generation:
+                    return
+                self._listener = None
+                if not audio.size:
+                    asyncio.run_coroutine_threadsafe(
+                        self.overlay.set_status(
+                            OverlayState.ERROR, mode.value, "Use push-to-talk to retry"
+                        ),
+                        self._loop,
+                    )
+                    return
+                asyncio.run_coroutine_threadsafe(
+                    self._transcribe_and_run(audio, generation, mode), self._loop
+                )
+
+        threading.Thread(
+            target=listener.listen, args=(onset, finish), daemon=True, name="sightline-voice-interrupt"
+        ).start()
+
+    async def _listening(self, generation: int) -> None:
+        if generation == self._generation:
+            await self.overlay.clear_overlays()
+            await self.overlay.set_status(OverlayState.LISTENING, self.mode.value, "Listening…")
 
     def _invalidate_pending(self) -> int:
         with self._task_lock:
+            self._close_listener()
+            if self._active_task is not None and not self._active_task.done():
+                self.kill_switch.trigger("Superseded")
+                self._loop.call_soon_threadsafe(self._active_task.cancel)
             self._generation += 1
             return self._generation
 
@@ -90,9 +157,11 @@ class DesktopRuntime:
         self.preload_local_stt_if_present()
 
     def preload_local_stt_if_present(self) -> bool:
-        """Lazily warm CPU Parakeet ONNX weights in background ONLY if already installed locally."""
+        """Warm installed local speech weights without downloading anything at startup."""
         local_dir = self.config.voice.models_dir / "parakeet-tdt-0.6b-v3"
-        if not parakeet_ready(local_dir):
+        if not self.config.voice.enabled or not (
+            whisper_pack(self.config.voice) or parakeet_ready(local_dir)
+        ):
             return False
 
         def _load() -> None:
@@ -151,7 +220,9 @@ class DesktopRuntime:
     def set_mode(self, mode: OperationMode) -> None:
         prev = self.mode
         self.mode = mode
-        if prev != mode and mode in (OperationMode.GUIDE, OperationMode.DRY_RUN):
+        if prev != mode and self._listener is not None:
+            self.trigger_kill("Voice mode changed")
+        elif prev != mode and mode in (OperationMode.GUIDE, OperationMode.DRY_RUN):
             with self._task_lock:
                 has_active = self._active_task is not None and not self._active_task.done()
             if has_active:
@@ -160,6 +231,7 @@ class DesktopRuntime:
     def trigger_kill(self, reason: str = "Double-Esc kill switch") -> None:
         """Immediately abort active actions, stop recording, clear overlays, and show STOPPED pill."""
         with self._task_lock:
+            self._close_listener()
             self._generation += 1
             self.kill_switch.trigger(reason)
         self._stop_recorder_if_active()
@@ -180,17 +252,24 @@ class DesktopRuntime:
         await self.overlay.clear_overlays()
         await self.overlay.set_status(OverlayState.STOPPED, self.mode.value, reason[:50])
 
+    def refresh_voice_settings(self) -> None:
+        with self._task_lock:
+            if not self.config.voice.interrupt_by_voice:
+                self._close_listener()
+
     def _on_recording_started(self) -> None:
         if not self._started:
             return
         asyncio.run_coroutine_threadsafe(self._speculative_warmup_and_pill(), self._loop)
 
     async def _speculative_warmup_and_pill(self) -> None:
-        await self.overlay.set_status(OverlayState.LISTENING, self.mode.value, "Listening…")
+        await self._listening(self._recording_generation)
         self.agent.trigger_speculative_warmup()
 
     def on_ptt_press(self) -> None:
         """Start push-to-talk recording and speculatively warm up Ollama in VRAM."""
+        if self.recorder.is_recording:
+            return
         self._recording_generation = self._invalidate_pending()
         started = self.recorder.start()
         if not started and self._started:
@@ -212,7 +291,9 @@ class DesktopRuntime:
                     self._loop,
                 )
             return
-        asyncio.run_coroutine_threadsafe(self._transcribe_and_run(audio, generation, self.mode), self._loop)
+        asyncio.run_coroutine_threadsafe(
+            self._transcribe_and_run(audio, generation, self.mode), self._loop
+        )
 
     async def _transcribe_and_run(self, audio: object, generation: int, mode: OperationMode) -> None:
         if generation != self._generation:
@@ -229,8 +310,10 @@ class DesktopRuntime:
             if not res.speech_detected or not res.text:
                 await self.overlay.set_status(OverlayState.IDLE, self.mode.value, "No speech detected")
                 return
-            await self._run_goal_coro(res.text, mode, generation)
+            await self._run_goal_coro(res.text, mode, generation, voice=True)
         except Exception as exc:
+            if generation != self._generation:
+                return
             logger.exception("Voice transcription/execution error")
             await self.overlay.set_status(OverlayState.ERROR, self.mode.value, str(exc)[:60])
 
@@ -243,7 +326,9 @@ class DesktopRuntime:
             self._loop,
         )
 
-    async def _run_goal_coro(self, goal: str, mode: OperationMode, generation: int) -> TaskResult:
+    async def _run_goal_coro(
+        self, goal: str, mode: OperationMode, generation: int, *, voice: bool = False
+    ) -> TaskResult:
         with self._task_lock:
             if generation != self._generation:
                 return TaskResult(status="stopped", summary="Superseded", mode=mode)
@@ -262,6 +347,8 @@ class DesktopRuntime:
             self.kill_switch.reset()
             task = asyncio.create_task(self.agent.run(goal=goal, mode=mode))
             self._active_task = task
+            if voice and self.config.voice.enabled and self.config.voice.interrupt_by_voice:
+                self._watch_voice(generation, mode)
         try:
             return await task
         except asyncio.CancelledError:
@@ -270,3 +357,5 @@ class DesktopRuntime:
             with self._task_lock:
                 if self._active_task is task:
                     self._active_task = None
+                    if generation == self._generation:
+                        self._close_listener()

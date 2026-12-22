@@ -29,7 +29,7 @@ from PySide6.QtWidgets import QWidget
 
 from sightline.models import OverlayState, Rect
 from sightline.overlay.layout import clamp_rect_to_bounds, place_callout_rect
-from sightline.ui.theme import ACCENTS, ALERT, BASE, INK, INPUT, MONO, MUTED, PANEL, SANS
+from sightline.ui.theme import ACCENTS, ALERT, INK, INPUT, MONO, MUTED, PANEL, SANS, paint_glass
 
 # Win32 Extended Window Style flags for click-through, non-activating overlay
 GWL_EXSTYLE = -20
@@ -708,14 +708,11 @@ class SightlineOverlayWindow(QWidget):
         else:
             ax, ay = self._to_local_x(item.x1), self._to_local_y(item.y1)
         painter.setPen(QPen(accent, 1))
-        painter.drawLine(ax, ay, card.center_x, card.center_y)
+        painter.drawLine(ax, ay, max(card.x, min(card.right, ax)), max(card.y, min(card.bottom, ay)))
         self._paint_card(painter, card, item.text, accent)
 
     def _paint_card(self, painter: QPainter, rect: Rect, text: str, accent: QColor) -> None:
-        painter.setPen(QPen(QColor(255, 255, 255, 40), 1))
-        painter.setBrush(QColor(INPUT))
-        radius = min(18, rect.height / 2)
-        painter.drawRoundedRect(QRectF(rect.x, rect.y, rect.width, rect.height), radius, radius)
+        paint_glass(painter, QRectF(rect.x, rect.y, rect.width, rect.height), min(18, rect.height / 2))
         font = QFont(SANS, 11)
         painter.setFont(font)
         area = QRect(rect.x + 12, rect.y, rect.width - 24, rect.height)
@@ -753,11 +750,7 @@ class SightlineOverlayWindow(QWidget):
         label = fm.elidedText(label, Qt.TextElideMode.ElideRight, max(0, pill_w - hint_w - 56))
         alert = self._status_state in (OverlayState.CONFIRM, OverlayState.STOPPED, OverlayState.ERROR)
         dot = ALERT if alert else MODE_BORDER_COLORS.get(self._status_mode, ACCENTS["guide"])
-        glass = QColor(BASE)
-        glass.setAlphaF(0.88)
-        painter.setPen(QPen(QColor(255, 255, 255, 31), 1))
-        painter.setBrush(glass)
-        painter.drawRoundedRect(QRectF(px, py, pill_w, pill_h), pill_h / 2, pill_h / 2)
+        paint_glass(painter, QRectF(px, py, pill_w, pill_h), pill_h / 2)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(dot))
         painter.drawEllipse(QPointF(px + 15, py + pill_h / 2), 3, 3)
@@ -797,12 +790,7 @@ class SightlineOverlayWindow(QWidget):
         modal.card_rect = Rect(cx, cy, card_w, card_h)
 
         card = QRectF(cx, cy, card_w, card_h)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(0, 0, 0, 55))
-        painter.drawRoundedRect(card.translated(0, 4), 21, 21)
-        painter.setPen(QPen(QColor(255, 255, 255, 26), 1))
-        painter.setBrush(QColor(PANEL))
-        painter.drawRoundedRect(card, 21, 21)
+        paint_glass(painter, card, 24, modal=True)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(ALERT))
         painter.drawEllipse(QPointF(cx + 24, cy + 30), 4, 4)

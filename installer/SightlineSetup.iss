@@ -38,7 +38,7 @@ Name: "german"; MessagesFile: "compiler:Languages\German.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "startup"; Description: "Start Sightline automatically when Windows starts"; GroupDescription: "Startup:"
-Name: "setup_runtime"; Description: "Install & configure Ollama, 8 GB VRAM settings, qwen3.5:9b, and Parakeet V3 voice model (recommended)"; GroupDescription: "Local AI Runtime:"
+Name: "setup_runtime"; Description: "Install & configure Ollama, 8 GB VRAM settings, qwen3.5:9b, and Whisper small voice model (recommended)"; GroupDescription: "Local AI Runtime:"
 
 [Files]
 Source: "..\dist\Sightline\*"; DestDir: "{app}"; Excludes: "install-doctor.json,runtime-setup.log"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -71,7 +71,7 @@ var
 begin
   if (CurStep = ssPostInstall) and WizardIsTaskSelected('setup_runtime') then
   begin
-    WizardForm.StatusLabel.Caption := 'Setting up Ollama, qwen3.5:9b and Parakeet voice models...';
+    WizardForm.StatusLabel.Caption := 'Setting up Ollama, qwen3.5:9b and Whisper voice models...';
     RuntimeFailed := not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
       ExpandConstant('-NoProfile -ExecutionPolicy Bypass -File "{app}\installer\setup_runtime.ps1" -InstallDir "{app}"'),
       '', SW_SHOW, ewWaitUntilTerminated, ResultCode);

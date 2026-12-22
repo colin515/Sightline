@@ -3,7 +3,7 @@
 .SYNOPSIS
     Sightline Automated Windows Runtime Bootstrapper.
     Installs & configures Ollama, 8 GB VRAM optimization env vars, qwen3.5:9b,
-    CPU-only Parakeet TDT 0.6B v3 ONNX speech model, and verifies via `Sightline.exe doctor --json`.
+    CPU-only OpenAI Whisper small speech model, and verifies via `Sightline.exe doctor --json`.
 #>
 [CmdletBinding()]
 param(
@@ -136,7 +136,7 @@ try {
     $drive = Get-PSDrive -Name $driveLetter -ErrorAction Stop
     $freeGb = [math]::Round($drive.Free / 1GB, 1)
     if ($freeGb -lt 10.0) {
-        Write-Warn "Low disk space on ${driveLetter}: (${freeGb} GB free; ~10 GB recommended for qwen3.5:9b + Parakeet V3)."
+        Write-Warn "Low disk space on ${driveLetter}: (${freeGb} GB free; ~10 GB recommended for qwen3.5:9b + Whisper small)."
     } else {
         Write-Ok "Disk space on ${driveLetter}: ${freeGb} GB available."
     }
@@ -257,21 +257,21 @@ if ($SkipModelPull) {
 }
 
 # ------------------------------------------------------------------
-# Step 5: Download CPU-Only Parakeet TDT 0.6B v3 ONNX Speech Model (Pinned SHA-256)
+# Step 5: Download CPU-Only OpenAI Whisper small Speech Model (Pinned SHA-256)
 # ------------------------------------------------------------------
-Write-Step 5 $TotalSteps "Downloading CPU-Only Parakeet TDT 0.6B v3 ONNX Speech Model"
+Write-Step 5 $TotalSteps "Downloading CPU-Only OpenAI Whisper small Speech Model"
 $dataRoot = if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Sightline" } else { $InstallDir }
-$sttDir = Join-Path $dataRoot "models\stt\parakeet-tdt-0.6b-v3"
+$sttDir = Join-Path $dataRoot "models\stt\whisper-small"
 if ($SkipSttDownload) {
-    Write-Warn "Skipping Parakeet V3 download (-SkipSttDownload)."
+    Write-Warn "Skipping Whisper small download (-SkipSttDownload)."
 } else {
-    $hfRev = "2b137ccbd5ba5421c1e1391a227af0ab94a9beb5"
-    $hfBase = "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/$hfRev"
+    $hfRev = "536b0662742c02347bc0e980a01041f333bce120"
+    $hfBase = "https://huggingface.co/Systran/faster-whisper-small/resolve/$hfRev"
     $sttFiles = @(
-        @{ Name = "encoder-model.int8.onnx";       Sha256 = "e8d4ad9e39f32d3fa75d7b688bd125fb9e4e471f84ef633254d8407982c80642" },
-        @{ Name = "decoder_joint-model.int8.onnx"; Sha256 = "d72f8bc415771d70a03ce0bc5cb4d585ea1affb38d6c8177b44552915e5863b6" },
-        @{ Name = "vocab.txt";                     Sha256 = "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d" },
-        @{ Name = "config.json";                   Sha256 = "eaab520009b972fb278a2ecdadb80661031aac7d14cda8b23b6a89eefe1ddd1c" }
+        @{ Name = "model.bin"; Sha256 = "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671" },
+        @{ Name = "tokenizer.json"; Sha256 = "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab" },
+        @{ Name = "vocabulary.txt"; Sha256 = "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913" },
+        @{ Name = "config.json"; Sha256 = "b55496ac7940a7ae47d2c01eab40edfd8701feec1229d9cce3b40014383fb828" }
     )
     $allOk = $true
     foreach ($entry in $sttFiles) {
@@ -290,13 +290,13 @@ if ($SkipSttDownload) {
         if (-not $ok) {
             $allOk = $false
             $failedSteps += "Failed to download $file"
-            Write-Warn "Failed to download $file (Sightline will automatically fall back to faster-whisper CPU or retry on launch)."
+            Write-Warn "Failed to download $file (retry setup to finish installing Whisper)."
         } else {
             Write-Ok "Downloaded & SHA-256 verified $file"
         }
     }
     if ($allOk) {
-        Write-Ok "Parakeet TDT 0.6B v3 ONNX (CPU int8) verified in $sttDir"
+        Write-Ok "OpenAI Whisper small (CPU int8) verified in $sttDir"
     }
 }
 

@@ -1,6 +1,6 @@
 # Sightline Architecture
 
-**Sightline** is a 100% local, zero-cloud, Windows 10/11 desktop AI assistant engineered for **NVIDIA RTX 3060 Ti (8 GB VRAM)**, **16 GB RAM**, and **2560×1440 / multi-DPI** monitors, powered by **Ollama (`qwen3.5:9b`, Q4_K_M)** and **CPU-only Parakeet TDT 0.6B v3 ONNX** speech-to-text.
+**Sightline** is a 100% local, zero-cloud, Windows 10/11 desktop AI assistant engineered for **NVIDIA RTX 3060 Ti (8 GB VRAM)**, **16 GB RAM**, and **2560×1440 / multi-DPI** monitors, powered by **Ollama (`qwen3.5:9b`, Q4_K_M)** and **CPU-only OpenAI Whisper small** speech-to-text.
 
 ---
 
@@ -15,7 +15,7 @@ flowchart TD
     end
 
     subgraph Voice["sightline/voice/"]
-        STT["stt.py (Parakeet V3 ONNX CPU / faster-whisper int8 CPU)"]
+        STT["stt.py (OpenAI Whisper via faster-whisper int8 CPU)"]
     end
 
     subgraph Brain["sightline/brain/"]
@@ -76,7 +76,7 @@ flowchart TD
 | `qwen3.5:9b` weights (Q4_K_M + mmproj) | ~6.6 GB VRAM | Loaded via Ollama `keep_alive="15m"` |
 | KV Cache (8K–12K context) | ~0.5–0.8 GB VRAM | `OLLAMA_KV_CACHE_TYPE=q4_0`, `OLLAMA_NUM_PARALLEL=1`, `OLLAMA_MAX_LOADED_MODELS=1` |
 | VRAM Headroom (DWM + Qt overlay) | ~0.6–0.9 GB VRAM | Verified live via `GET /api/ps` (`size_vram == size`) |
-| Parakeet TDT 0.6B v3 ONNX (int8) | ~0.7 GB System RAM, **0 MB VRAM** | Strictly `CPUExecutionProvider`, `intra_op_num_threads = min(4, cpu_count)` |
+| OpenAI Whisper small (int8) | **0 MB VRAM** | CTranslate2 CPU int8, up to four CPU threads by default |
 | Fast single-step turn | `think: false`, `temperature: 0.1` | Disables chain-of-thought overhead on straightforward clicks/types/annotations |
 | Failure recovery / complex multi-step | `think: true`, `temperature: 0.15` | Automatically escalated by `agent_loop.py` when `diff_verifier.py` reports a no-op, missed double-click, focus error, or oscillation |
 
@@ -194,7 +194,7 @@ Sightline/
 │   │   ├── safety.py          # Hardcoded SafetyGate, shell de-obfuscation, TypedLine, KillSwitch
 │   │   └── agent_loop.py      # Full orchestrator + redacted JSONL telemetry
 │   ├── voice/
-│   │   └── stt.py             # CPU-only Parakeet TDT 0.6B v3 ONNX + faster-whisper fallback + VAD
+│   │   └── stt.py             # CPU-only OpenAI Whisper small via faster-whisper + VAD
 │   ├── overlay/
 │   │   ├── protocol.py        # Localhost asyncio JSON IPC server/client
 │   │   ├── layout.py          # Smart non-overlapping callout layout solver
@@ -210,7 +210,7 @@ Sightline/
 │   ├── sightline.spec         # PyInstaller bundle spec
 │   ├── sightline.manifest     # DPI-aware Windows manifest
 │   ├── SightlineSetup.iss     # All-in-one Inno Setup script
-│   ├── setup_runtime.ps1      # Automated Ollama + 8 GB VRAM env + qwen3.5:9b + Parakeet V3 setup
+│   ├── setup_runtime.ps1      # Automated Ollama + 8 GB VRAM env + qwen3.5:9b + Whisper small setup
 │   └── build_installer.ps1    # Single-command local build script
 ├── tests/                     # Unit, integration, headless Qt GUI, STT, E2E sims, fuzzing
 ├── bench/                     # Latency & prompt accuracy benchmark suite

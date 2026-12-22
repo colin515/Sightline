@@ -13,6 +13,7 @@ from sightline.brain.capture import MssScreenCapturer
 from sightline.brain.ollama_client import OllamaClient
 from sightline.brain.uia_tree import WindowsUIAProvider
 from sightline.config import SightlineConfig
+from sightline.interfaces import OverlayBridge
 from sightline.models import OperationMode
 from sightline.simulator import run_builtin_simulation
 from sightline.ui.doctor import format_doctor_report, run_doctor_sync
@@ -125,6 +126,7 @@ def _launch_desktop_app(config: SightlineConfig) -> int:
 
     def _on_settings_saved(updated_cfg: SightlineConfig) -> None:
         hotkeys.update_ptt_hotkey(updated_cfg.voice.ptt_hotkey)
+        runtime.refresh_voice_settings()
 
     tray_app = SightlineTrayApp(
         config=config,
@@ -187,7 +189,22 @@ def main(argv: list[str] | None = None) -> int:
         capturer = MssScreenCapturer(config.capture)
         uia = WindowsUIAProvider()
         driver = Win32InputDriver()
-        overlay = NullOverlayBridge(auto_confirm=False)
+        overlay: OverlayBridge = NullOverlayBridge(auto_confirm=False)
+        guide_window = None
+        app = None
+        if mode == OperationMode.GUIDE and sys.platform == "win32":
+            from PySide6.QtWidgets import QApplication
+
+            from sightline.overlay.overlay_app import SightlineOverlayWindow
+            from sightline.overlay.qt_bridge import QtDirectOverlayBridge
+            from sightline.win32.dpi import list_monitors
+
+            ensure_dpi_aware()
+            app = QApplication.instance() or QApplication([])
+            guide_window = SightlineOverlayWindow(get_virtual_screen_rect())
+            guide_window._monitors = [m.rect for m in list_monitors()]
+            overlay = QtDirectOverlayBridge(guide_window)
+            guide_window.show()
         agent = AgentLoop(
             config=config,
             llm=llm,
@@ -199,7 +216,19 @@ def main(argv: list[str] | None = None) -> int:
 
         async def _exec() -> int:
             try:
-                res = await agent.run(goal=str(args.text), mode=mode)
+                pending = asyncio.create_task(agent.run(goal=str(args.text), mode=mode))
+                if guide_window is not None and app is not None:
+                    guide_window._on_stop_clicked = lambda: agent.kill_switch.trigger("Stopped")
+                    while not pending.done():
+                        app.processEvents()
+                        await asyncio.sleep(0.016)
+                res = await pending
+                if guide_window is not None and app is not None:
+                    deadline = asyncio.get_running_loop().time() + 10
+                    while (guide_window.active_items and not agent.kill_switch.is_triggered
+                           and asyncio.get_running_loop().time() < deadline):
+                        app.processEvents()
+                        await asyncio.sleep(0.016)
                 print(
                     json.dumps(
                         {
@@ -216,6 +245,8 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 return 0 if res.status in ("done", "asked") else 1
             finally:
+                if guide_window is not None:
+                    guide_window.close()
                 if hasattr(capturer, "close"):
                     capturer.close()
                 await llm.aclose()
