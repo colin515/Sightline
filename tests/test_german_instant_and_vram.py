@@ -81,3 +81,11 @@ def test_german_tasky_open_guard_and_small_repeat_scroll() -> None:
     assert first is not None and first[0].args == {"direction": "down", "amount": 8}
     repeat = router.match("noch ein bisschen", now=102.0)
     assert repeat is not None and repeat[0].args == {"direction": "down", "amount": 4}
+
+    from sightline.win32.input_driver import COMMON_WIN_APPS
+
+    assert COMMON_WIN_APPS["taschenrechner"] == "calc.exe"
+    assert COMMON_WIN_APPS["rechner"] == "calc.exe"
+    assert COMMON_WIN_APPS["editor"] == "notepad.exe"
+    assert COMMON_WIN_APPS["eingabeaufforderung"] == "cmd.exe"
+    assert COMMON_WIN_APPS["datei-explorer"] == "explorer.exe"

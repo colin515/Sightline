@@ -155,3 +155,10 @@ Run 51019802247 passed compilation and offline install/uninstall. Online setup f
 - Closed `MssScreenCapturer` cleanly in `sightline/cli.py run` (`if hasattr(capturer, "close"): capturer.close()`).
 - Expanded `bench/benchmark_suite.py` to **70/70 (`100.0%`)** scenarios (`0.0147 ms` InstantRouter, `10.26 ms` mean / `8.57 ms` min 2560×1440 capture, `5.66 ms` UIA pruning) and **346 tests** total.
 - Bumped version to **`0.1.2`** across `sightline/__init__.py`, `pyproject.toml`, `installer/SightlineSetup.iss`, and `README.md`, regenerated `docs/verification/`, and tagged **`v0.1.2`**!
+
+## Cycles 50–51 — Layer-Aware Hit Testing, Mode-Downgrade Abort & Modal Cancel
+- Updated raw coordinate click hit-testing in `sightline/brain/agent_loop.py` to prioritize foreground layers (`menu`/`popover`/`dialog`) over smaller background `content` elements (`(LAYER_PRIORITY, area)`) so `SafetyGate` always protects foreground overlays.
+- Hardened `DesktopRuntime.set_mode()` in `sightline/runtime.py` to immediately abort any active in-flight `DRIVE`/`BACKGROUND` task when the user switches down to `GUIDE` or `DRY_RUN`.
+- Added targeted `overlay.confirm_cancel` IPC handling across `sightline/overlay/overlay_app.py`, `sightline/overlay/qt_bridge.py`, and `sightline/overlay/protocol.py` so timed-out or cancelled confirmations immediately dismiss the matching modal and restore `click_through=True` without disturbing active Guide annotations.
+- Added German/Swiss-German Windows app launch aliases (`taschenrechner`, `rechner`, `editor`, `datei-explorer`, `eingabeaufforderung`, `task-manager`, `einstellungen`) and popular desktop apps (`brave`, `outlook`, `word`, `excel`) to `COMMON_WIN_APPS` in `sightline/win32/input_driver.py`.
+- Verified **349 tests** (`348 passed, 1 skipped` Linux / 349 native Windows), 0 ruff, 0 mypy (Linux + `--platform win32`), all 10 rendered Qt previews regenerated.

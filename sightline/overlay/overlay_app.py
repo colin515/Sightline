@@ -389,6 +389,18 @@ class SightlineOverlayWindow(QWidget):
             self.update()
             if prev_modal is not None and self._on_confirm_response is not None:
                 self._on_confirm_response(prev_modal.request_id, False)
+            return
+
+        if mtype == "overlay.confirm_cancel":
+            req_id = str(data.get("request_id", ""))
+            if self._confirm_modal is not None and (not req_id or self._confirm_modal.request_id == req_id):
+                self._confirm_modal = None
+                self._modal_surface.hide()
+                self.apply_win32_overlay_flags(click_through=True)
+                self._status_state = OverlayState.IDLE
+                self._status_text = str(data.get("reason", "Cancelled"))
+                self.update()
+            return
 
     def resolve_confirmation(self, approved: bool) -> None:
         modal = self._confirm_modal

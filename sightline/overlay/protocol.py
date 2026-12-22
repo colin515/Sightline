@@ -365,4 +365,5 @@ class OverlayIPCClient:
             return await asyncio.wait_for(fut, timeout=timeout_s)
         except TimeoutError:
             self._pending_confirms.pop(req_id, None)
+            await self._send("overlay.confirm_cancel", {"request_id": req_id, "reason": "Timed out"})
             return False

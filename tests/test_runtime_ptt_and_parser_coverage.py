@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -189,6 +191,39 @@ class TestDesktopRuntimePTTLifecycle:
         try:
             res = rt.submit_text_goal("say hello", mode=OperationMode.GUIDE).result(timeout=5.0)
             assert res.status == "done"
+        finally:
+            rt.stop()
+
+    def test_set_mode_downgrade_aborts_active_drive_task(self) -> None:
+        desk = SimulatedDesktop(window_title="App", process_name="app.exe")
+        overlay = NullOverlayBridge()
+        started_ev = threading.Event()
+
+        class _SlowLLM:
+            async def warm_up(self) -> bool:
+                return True
+
+            async def stream_chat(self, *args: object, **kwargs: object) -> Any:
+                started_ev.set()
+                await asyncio.sleep(10.0)
+                yield 'done "never"\n'
+
+        rt = DesktopRuntime(
+            config=SightlineConfig(telemetry_enabled=False),
+            overlay=overlay,
+            llm=_SlowLLM(),  # type: ignore[arg-type]
+            capturer=desk,
+            uia=desk,
+            driver=desk,
+        )
+        rt.set_mode(OperationMode.DRIVE)
+        try:
+            fut = rt.submit_text_goal("do long drive task", mode=OperationMode.DRIVE)
+            assert started_ev.wait(timeout=2.0)
+            # Switching down to GUIDE mode must immediately abort the active DRIVE task
+            rt.set_mode(OperationMode.GUIDE)
+            res = fut.result(timeout=3.0)
+            assert res.status == "stopped"
         finally:
             rt.stop()
 

@@ -10,7 +10,7 @@ import pytest
 
 from sightline.brain.agent_loop import AgentLoop, NullOverlayBridge
 from sightline.config import SightlineConfig
-from sightline.models import OperationMode, OverlayState, Rect
+from sightline.models import ActionCommand, OperationMode, OverlayState, Rect
 from sightline.simulator import ScriptedLLMClient, SimulatedDesktop, SimWidget
 
 
@@ -184,5 +184,31 @@ async def test_background_mode_never_hijacks_cursor_and_uipi_blocked_prompts_use
     assert res_uipi.status == "asked"
     assert res_uipi.turns == 1
     assert "Administrator" in res_uipi.summary
+
+
+@pytest.mark.asyncio
+async def test_coordinate_click_prioritizes_foreground_layer_over_smaller_content() -> None:
+    """Clicking raw coordinates overlapping a foreground menu 'Delete Account' and a smaller background content label must hit the foreground menu item and require confirmation."""
+    desk = SimulatedDesktop(
+        window_title="Settings",
+        process_name="chrome.exe",
+        widgets=[
+            SimWidget(1, "text", "Info", Rect(1260, 700, 40, 40), layer="content"),
+            SimWidget(2, "menuitem", "Delete Account", Rect(1200, 700, 160, 40), layer="menu"),
+        ],
+    )
+    overlay = NullOverlayBridge(auto_confirm=False)
+    llm = ScriptedLLMClient(["click 500 500\n"])
+    agent = AgentLoop(
+        SightlineConfig(telemetry_enabled=False), llm, desk, desk, desk, overlay
+    )
+    frame = desk.capture()
+    snap = desk.snapshot()
+    cmd = ActionCommand(verb="click", raw_line="click 500 500", args={"x": 500.0, "y": 500.0})
+    status, _pt, hit_el = await agent._execute_command(cmd, OperationMode.DRIVE, snap, frame)
+    assert hit_el is not None
+    assert hit_el.name == "Delete Account"
+    assert status.startswith("denied:User declined")
+    assert not any(ev.startswith("click(") for ev in desk.events_log)
 
 

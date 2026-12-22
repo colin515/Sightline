@@ -16,7 +16,7 @@ from sightline.brain.diff_verifier import DiffVerifier
 from sightline.brain.instant import InstantRouter
 from sightline.brain.parser import StreamingLineParser
 from sightline.brain.safety import KillSwitch, SafetyGate
-from sightline.brain.uia_tree import format_uia_table
+from sightline.brain.uia_tree import LAYER_PRIORITY, format_uia_table
 from sightline.config import SightlineConfig
 from sightline.interfaces import (
     InputDriver,
@@ -307,14 +307,14 @@ class AgentLoop:
             mapper = CoordinateMapper(frame.monitor, frame.model_width, frame.model_height)
             space = CoordinateSpace(cmd.args.get("space", self.config.ollama.coordinate_space.value))
             pt = mapper.to_physical(float(cmd.args["x"]), float(cmd.args["y"]), space)
-            if cmd.verb in ("click","double_click"):
+            if cmd.verb in ("click", "double_click"):
                 candidates = [e for e in snapshot.elements if e.rect.contains(*pt)]
                 if candidates:
-                    hit = min(candidates, key=lambda e:e.rect.area)
+                    hit = min(candidates, key=lambda e: (LAYER_PRIORITY.get(e.layer, 3), e.rect.area))
                     live = self.uia.reverify_element(hit)
                     if live is None or not live.rect.contains(*pt):
-                        return (None,None,True)
-                    return (pt,live,False)
+                        return (None, None, True)
+                    return (pt, live, False)
             return (pt, None, False)
         return (None, None, False)
 

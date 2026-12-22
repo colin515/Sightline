@@ -213,3 +213,45 @@ def test_overlay_clear_and_supersede_auto_deny_confirm_modal() -> None:
         assert overlay._click_through is True
     finally:
         overlay.close()
+
+
+def test_overlay_confirm_cancel_preserves_annotations_and_matches_request_id() -> None:
+    """overlay.confirm_cancel must dismiss only the matching modal without wiping active boxes."""
+    _app = QApplication.instance() or QApplication([])
+    overlay = SightlineOverlayWindow(virtual_rect=Rect(0, 0, 1280, 720))
+    try:
+        overlay.apply_ipc_message(
+            {
+                "type": "overlay.draw",
+                "data": {"id": "b1", "kind": "box", "rect": Rect(40, 40, 200, 80).to_dict(), "text": "Keep me"},
+            },
+            now=20.0,
+        )
+        overlay.apply_ipc_message(
+            {
+                "type": "overlay.confirm",
+                "data": {"request_id": "req-live", "title": "Confirm", "action_summary": "delete"},
+            },
+            now=20.1,
+        )
+        assert overlay.confirmation_modal is not None
+
+        # Stale cancel for an older request_id must NOT dismiss req-live
+        overlay.apply_ipc_message(
+            {"type": "overlay.confirm_cancel", "data": {"request_id": "req-old", "reason": "Timed out"}},
+            now=20.2,
+        )
+        assert overlay.confirmation_modal is not None
+        assert overlay.confirmation_modal.request_id == "req-live"
+
+        # Matching cancel dismisses req-live while preserving the active box 'b1'
+        overlay.apply_ipc_message(
+            {"type": "overlay.confirm_cancel", "data": {"request_id": "req-live", "reason": "Timed out"}},
+            now=20.3,
+        )
+        assert overlay.confirmation_modal is None
+        assert overlay._click_through is True
+        assert len(overlay.active_items) == 1
+        assert overlay.active_items[0].item_id == "b1"
+    finally:
+        overlay.close()

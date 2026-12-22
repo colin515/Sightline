@@ -190,7 +190,11 @@ class QtDirectOverlayBridge:
         try:
             return await asyncio.wait_for(fut, timeout=timeout_s)
         except TimeoutError:
+            self._emit("overlay.confirm_cancel", {"request_id": req_id, "reason": "Timed out"})
             return False
+        except asyncio.CancelledError:
+            self._emit("overlay.confirm_cancel", {"request_id": req_id, "reason": "Cancelled"})
+            raise
         finally:
             with self._lock:
                 self._pending_confirms.pop(req_id, None)

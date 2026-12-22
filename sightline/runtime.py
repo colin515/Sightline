@@ -141,7 +141,13 @@ class DesktopRuntime:
                 logger.warning("Runtime resource cleanup failed", exc_info=True)
 
     def set_mode(self, mode: OperationMode) -> None:
+        prev = self.mode
         self.mode = mode
+        if prev != mode and mode in (OperationMode.GUIDE, OperationMode.DRY_RUN):
+            with self._task_lock:
+                has_active = self._active_task is not None and not self._active_task.done()
+            if has_active:
+                self.trigger_kill(f"Switched to {mode.value.replace('_', '-')} mode")
 
     def trigger_kill(self, reason: str = "Double-Esc kill switch") -> None:
         """Immediately abort active actions, clear overlays, and show STOPPED pill."""
